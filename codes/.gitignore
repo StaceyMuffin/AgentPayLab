@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+*.log
+*.sqlite
+*.sqlite-*
+*.db
+.DS_Store
+coverage/
+
+# keep the test log as evidence
+!reports/test.log

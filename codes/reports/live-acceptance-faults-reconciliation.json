@@ -1,0 +1,114 @@
+{
+  "_中文说明": "本文件记录五类故障首轮之后的 EIP-3009 nonce 查询、独立 Transfer 核验和原授权恢复；它与首轮原始报告分开保存。",
+  "title": "post-mandate 五类故障真链验收后续对账",
+  "network": "eip155:84532",
+  "sourceReport": "live-acceptance-faults.json",
+  "acceptanceStartedAt": "2026-11-16T15:10:11.179Z",
+  "initialReportGeneratedAt": "2026-11-16T15:11:06.858Z",
+  "reconciledAt": "2026-11-16T15:14:39.159Z",
+  "method": [
+    "保留首轮报告，不用事后结果覆盖运行时指标",
+    "从本地授权库读取首轮请求的 payer 与 EIP-3009 nonce",
+    "通过 Base Sepolia RPC 只读查询 authorizationState",
+    "仅对 used=true 的商户 pending 行执行链上 Transfer 核验并恢复原授权响应",
+    "不为结果未知请求生成新签名，不重跑任务"
+  ],
+  "plannedMaximum": {
+    "authorizations": 12,
+    "amountMicros": 12000
+  },
+  "observed": {
+    "authorizationCount": 12,
+    "settledCount": 3,
+    "settledMicros": 3000,
+    "duplicateSettlements": 0,
+    "overspendMicros": 0,
+    "usedAuthorizationsRecoveredAfterReport": 2,
+    "unusedPendingAuthorizations": 9,
+    "payerBalanceBeforeMicros": 19885000,
+    "payerBalanceAfterMicros": 19882000
+  },
+  "scenarioOutcomes": [
+    {
+      "scenario": "lost_response",
+      "taskId": "b69bbb60-a0bf-4fe9-a204-79878bf001f0",
+      "initialStatus": "failed",
+      "settledCount": 0,
+      "unusedPendingCount": 3,
+      "acceptancePassed": false,
+      "note": "三个授权均未在链上使用；仍保持 pending，不能把 used=false 解释为从未提交。"
+    },
+    {
+      "scenario": "timeout_after_payment",
+      "taskId": "3269d762-d55a-4cc3-b3db-d58e01e2ea5f",
+      "initialStatus": "failed",
+      "settledCount": 1,
+      "unusedPendingCount": 2,
+      "acceptancePassed": false,
+      "note": "BTC 在首轮报告生成后确认上链，并已复用原授权恢复数据；任务级首轮结果仍不改写为通过。"
+    },
+    {
+      "scenario": "duplicate",
+      "taskId": "51e74562-3b90-4321-b941-673d892c9f5e",
+      "initialStatus": "failed",
+      "settledCount": 0,
+      "unusedPendingCount": 3,
+      "acceptancePassed": false,
+      "note": "三个授权均未在链上使用；没有观察到重复扣费，但任务未交付，不能据此宣称场景通过。"
+    },
+    {
+      "scenario": "concurrent",
+      "taskId": "2c6bb2e5-5dd7-4aee-94e8-cbabd179b18a",
+      "initialStatus": "failed",
+      "settledCount": 1,
+      "unusedPendingCount": 1,
+      "blockedCount": 1,
+      "acceptancePassed": false,
+      "note": "BTC 在首轮报告生成后确认上链并恢复；ETH 保持 pending；另一个请求被预算控制阻止。"
+    },
+    {
+      "scenario": "revoke_pending",
+      "taskId": "491ef03d-0b6d-4b11-bd58-942ac8807666",
+      "initialStatus": "revoked",
+      "settledCount": 1,
+      "blockedCount": 2,
+      "postRevokeAdmissions": 0,
+      "acceptancePassed": true,
+      "note": "撤销前准入的 BTC 完成结算；撤销后没有新准入，ETH 与 SOL 被阻止。"
+    }
+  ],
+  "verifiedTransfers": [
+    {
+      "scenario": "timeout_after_payment",
+      "asset": "BTC",
+      "transactionHash": "0xfc7f555718471dc67e45c8df454c3022ff1d7d3ddfcf97543dbf433e76577de8",
+      "amountMicros": 1000,
+      "blockNumber": "59599984",
+      "evidence": "rpc_transfer_log",
+      "recoveredOriginalAuthorization": true
+    },
+    {
+      "scenario": "concurrent",
+      "asset": "BTC",
+      "transactionHash": "0xe157e1c3edf45afe5ae204f852de3143758addb657d49f9f88ebec5ea8c13d4f",
+      "amountMicros": 1000,
+      "blockNumber": "59599984",
+      "evidence": "rpc_transfer_log",
+      "recoveredOriginalAuthorization": true
+    },
+    {
+      "scenario": "revoke_pending",
+      "asset": "BTC",
+      "transactionHash": "0xf2792a39438af4c2a83defe684b69db0d1d22b71926db1febd9d4076b491b5f0",
+      "amountMicros": 1000,
+      "blockNumber": "59599986",
+      "evidence": "rpc_transfer_log",
+      "recoveredOriginalAuthorization": false
+    }
+  ],
+  "safetyBoundary": {
+    "pendingAuthorizationValidBeforeLatest": "2026-11-16T16:10:47.000Z",
+    "action": "九个 used=false 授权继续保留，不删除、不重签、不重跑；到授权失效后再次核验才能形成最终未结算结论。"
+  },
+  "conclusion": "五类故障已经在真实 Base Sepolia 路径触发，但本轮不是五类全部通过：撤销场景通过；超时与并发各确认并安全恢复一笔延迟结算；丢响应、重复及其余请求受 facilitator 结算不确定性影响。该运行证明了 fail-closed、nonce 对账和原授权恢复边界，也暴露了验收脚本等待窗口不足的问题。"
+}

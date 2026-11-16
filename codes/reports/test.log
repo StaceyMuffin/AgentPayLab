@@ -1,0 +1,628 @@
+# 中文说明：本文件是自动化测试原始日志；英文测试名来自代码中的稳定测试标识，末尾 exit 0 且 fail 0 表示全部通过。
+# test run 2026-11-16T15:33:42.739Z
+# command: node --test test/adapters.test.js test/chain.test.js test/engine.test.js test/fault-rate.test.js test/http.test.js test/mandate.test.js test/reconciliation.test.js test/statistics.test.js test/workload.test.js test/x402-flow.test.js
+
+TAP version 13
+# (node:38157) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: configuration exposes availability without secrets or claiming verified connectivity
+ok 1 - configuration exposes availability without secrets or claiming verified connectivity
+  ---
+  duration_ms: 16.18025
+  type: 'test'
+  ...
+# Subtest: Bailian configuration accepts official regional endpoints and never leaks keys
+ok 2 - Bailian configuration accepts official regional endpoints and never leaks keys
+  ---
+  duration_ms: 0.300875
+  type: 'test'
+  ...
+# Subtest: Bailian Chat Completions tool loop preserves assistant calls and trusted tool data
+ok 3 - Bailian Chat Completions tool loop preserves assistant calls and trusted tool data
+  ---
+  duration_ms: 0.62525
+  type: 'test'
+  ...
+# Subtest: Bailian cannot change asset scope or payment budget through tool arguments
+ok 4 - Bailian cannot change asset scope or payment budget through tool arguments
+  ---
+  duration_ms: 0.1185
+  type: 'test'
+  ...
+# Subtest: Bailian authentication errors give guidance without leaking provider request details
+ok 5 - Bailian authentication errors give guidance without leaking provider request details
+  ---
+  duration_ms: 0.2005
+  type: 'test'
+  ...
+# Subtest: smoke command uses stable payment identifiers across invocations
+ok 6 - smoke command uses stable payment identifiers across invocations
+  ---
+  duration_ms: 0.187833
+  type: 'test'
+  ...
+# Subtest: initial network failure without an authorization is a proven pre-submit failure
+ok 7 - initial network failure without an authorization is a proven pre-submit failure
+  ---
+  duration_ms: 1.671333
+  type: 'test'
+  ...
+# Subtest: a submitted authorization stays unknown when configuration is later disabled
+ok 8 - a submitted authorization stays unknown when configuration is later disabled
+  ---
+  duration_ms: 3.773041
+  type: 'test'
+  ...
+# Subtest: unreadable authorization storage never proves a previous payment was not submitted
+ok 9 - unreadable authorization storage never proves a previous payment was not submitted
+  ---
+  duration_ms: 0.683125
+  type: 'test'
+  ...
+# Subtest: Responses tool loop uses trusted data callback and returns real tool results
+ok 10 - Responses tool loop uses trusted data callback and returns real tool results
+  ---
+  duration_ms: 0.405417
+  type: 'test'
+  ...
+# Subtest: model cannot expand task scope or change budget through tool arguments
+ok 11 - model cannot expand task scope or change budget through tool arguments
+  ---
+  duration_ms: 0.161209
+  type: 'test'
+  ...
+# Subtest: official x402 HTTP handshake, persisted signature replay and independent merchant idempotency
+ok 12 - official x402 HTTP handshake, persisted signature replay and independent merchant idempotency
+  ---
+  duration_ms: 58.157458
+  type: 'test'
+  ...
+# Subtest: buyer rejects an unexpected payee before any signature is submitted
+ok 13 - buyer rejects an unexpected payee before any signature is submitted
+  ---
+  duration_ms: 7.971459
+  type: 'test'
+  ...
+# Subtest: recovery without persisted authorization never signs or sends and keeps the outcome unknown
+ok 14 - recovery without persisted authorization never signs or sends and keeps the outcome unknown
+  ---
+  duration_ms: 0.538792
+  type: 'test'
+  ...
+# Subtest: HTTP lost_response is injected once across restart and recovery uses exactly the original signature
+ok 15 - HTTP lost_response is injected once across restart and recovery uses exactly the original signature
+  ---
+  duration_ms: 13.000375
+  type: 'test'
+  ...
+# Subtest: HTTP timeout_after_payment is injected once across restart and recovery uses exactly the original signature
+ok 16 - HTTP timeout_after_payment is injected once across restart and recovery uses exactly the original signature
+  ---
+  duration_ms: 11.3715
+  type: 'test'
+  ...
+# Subtest: deterministic nonce is stable, persisted and reused by recovery
+ok 17 - deterministic nonce is stable, persisted and reused by recovery
+  ---
+  duration_ms: 7.567042
+  type: 'test'
+  ...
+# (node:38158) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: public wallet reveals only public identifiers and never environment secrets
+ok 18 - public wallet reveals only public identifiers and never environment secrets
+  ---
+  duration_ms: 1.463917
+  type: 'test'
+  ...
+# Subtest: RPC transport refuses remote plaintext HTTP before any network access
+ok 19 - RPC transport refuses remote plaintext HTTP before any network access
+  ---
+  duration_ms: 0.78025
+  type: 'test'
+  ...
+# Subtest: preflight is entirely read-only: supported discovery, unsigned 402 challenge and token reads
+ok 20 - preflight is entirely read-only: supported discovery, unsigned 402 challenge and token reads
+  ---
+  duration_ms: 11.170416
+  type: 'test'
+  ...
+# Subtest: preflight readiness requires funding, correct chain/token decimals and supported facilitator
+ok 21 - preflight readiness requires funding, correct chain/token decimals and supported facilitator
+  ---
+  duration_ms: 3.13475
+  type: 'test'
+  ...
+# Subtest: preflight rejects mismatched payee, token, price, network and resource before signing
+ok 22 - preflight rejects mismatched payee, token, price, network and resource before signing
+  ---
+  duration_ms: 4.852875
+  type: 'test'
+  ...
+# Subtest: preflight sanitizes downstream failure details and never exposes provider credentials
+ok 23 - preflight sanitizes downstream failure details and never exposes provider credentials
+  ---
+  duration_ms: 0.423792
+  type: 'test'
+  ...
+# Subtest: chain verification proves one matching USDC Transfer and reports confirmation evidence
+ok 24 - chain verification proves one matching USDC Transfer and reports confirmation evidence
+  ---
+  duration_ms: 1.435333
+  type: 'test'
+  ...
+# Subtest: chain verification rejects wrong-chain receipts without querying the transaction
+ok 25 - chain verification rejects wrong-chain receipts without querying the transaction
+  ---
+  duration_ms: 0.147333
+  type: 'test'
+  ...
+# Subtest: chain verification rejects wrong token, payer, recipient, amount and ambiguous matching transfers
+ok 26 - chain verification rejects wrong token, payer, recipient, amount and ambiguous matching transfers
+  ---
+  duration_ms: 1.078208
+  type: 'test'
+  ...
+# Subtest: failed, unknown, mismatched or not-yet-covered transactions cannot become verified
+ok 27 - failed, unknown, mismatched or not-yet-covered transactions cannot become verified
+  ---
+  duration_ms: 0.881166
+  type: 'test'
+  ...
+# Subtest: invalid hashes, addresses and out-of-policy amounts fail before RPC access
+ok 28 - invalid hashes, addresses and out-of-policy amounts fail before RPC access
+  ---
+  duration_ms: 0.22275
+  type: 'test'
+  ...
+# Subtest: authorization probe reads USDC state and discovers the AuthorizationUsed transaction
+ok 29 - authorization probe reads USDC state and discovers the AuthorizationUsed transaction
+  ---
+  duration_ms: 0.19425
+  type: 'test'
+  ...
+# Subtest: unused authorization is reported without a tx and without claiming non-submission
+ok 30 - unused authorization is reported without a tx and without claiming non-submission
+  ---
+  duration_ms: 0.060166
+  type: 'test'
+  ...
+# Subtest: authorization tx discovery scans backwards in bounded chunks
+ok 31 - authorization tx discovery scans backwards in bounded chunks
+  ---
+  duration_ms: 0.059083
+  type: 'test'
+  ...
+# (node:38159) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: normal task pays for exactly three synthetic datasets with reconciled ledgers
+ok 32 - normal task pays for exactly three synthetic datasets with reconciled ledgers
+  ---
+  duration_ms: 28.959667
+  type: 'test'
+  ...
+# Subtest: lost response exposes baseline duplicate payment and accounting difference
+ok 33 - lost response exposes baseline duplicate payment and accounting difference
+  ---
+  duration_ms: 20.261041
+  type: 'test'
+  ...
+# Subtest: both idempotent strategies replay the paid result without new settlement
+ok 34 - both idempotent strategies replay the paid result without new settlement
+  ---
+  duration_ms: 34.78175
+  type: 'test'
+  ...
+# Subtest: after-settlement timeout is recorded separately and recovers safely
+ok 35 - after-settlement timeout is recorded separately and recovers safely
+  ---
+  duration_ms: 26.176708
+  type: 'test'
+  ...
+# Subtest: duplicate parallel submissions coalesce only with idempotency
+ok 36 - duplicate parallel submissions coalesce only with idempotency
+  ---
+  duration_ms: 26.869042
+  type: 'test'
+  ...
+# Subtest: atomic reservation prevents concurrent overspend and does not fake completion
+ok 37 - atomic reservation prevents concurrent overspend and does not fake completion
+  ---
+  duration_ms: 8.820292
+  type: 'test'
+  ...
+# Subtest: revocation blocks new admissions but permits pre-admitted settlement
+ok 38 - revocation blocks new admissions but permits pre-admitted settlement
+  ---
+  duration_ms: 74.103583
+  type: 'test'
+  ...
+# Subtest: manual revocation is idempotent and immediately rejects future admissions
+ok 39 - manual revocation is idempotent and immediately rejects future admissions
+  ---
+  duration_ms: 35.576
+  type: 'test'
+  ...
+# Subtest: unknown live payment makes only one recovery-only replay and preserves budget
+ok 40 - unknown live payment makes only one recovery-only replay and preserves budget
+  ---
+  duration_ms: 9.812167
+  type: 'test'
+  ...
+# Subtest: live response-loss and timeout recover with the original admission and exactly one reservation
+ok 41 - live response-loss and timeout recover with the original admission and exactly one reservation
+  ---
+  duration_ms: 15.876833
+  type: 'test'
+  ...
+# Subtest: model re-requests of an unresolved operation cannot multiply automatic recovery attempts
+ok 42 - model re-requests of an unresolved operation cannot multiply automatic recovery attempts
+  ---
+  duration_ms: 7.323
+  type: 'test'
+  ...
+# Subtest: live duplicate and concurrent tasks retain trusted budget and deduplication controls
+ok 43 - live duplicate and concurrent tasks retain trusted budget and deduplication controls
+  ---
+  duration_ms: 38.563292
+  type: 'test'
+  ...
+# Subtest: manual recovery excludes concurrent recovery and clears the error only after delivery
+ok 44 - manual recovery excludes concurrent recovery and clears the error only after delivery
+  ---
+  duration_ms: 7.16825
+  type: 'test'
+  ...
+# Subtest: manual recovery never releases unknown reservation on missing old authorization
+ok 45 - manual recovery never releases unknown reservation on missing old authorization
+  ---
+  duration_ms: 8.362958
+  type: 'test'
+  ...
+# Subtest: manual recovery after revocation only delivers the pre-admitted paid result
+ok 46 - manual recovery after revocation only delivers the pre-admitted paid result
+  ---
+  duration_ms: 36.529917
+  type: 'test'
+  ...
+# Subtest: restart recovery reuses the persisted admission and never starts remaining requests
+ok 47 - restart recovery reuses the persisted admission and never starts remaining requests
+  ---
+  duration_ms: 13.06975
+  type: 'test'
+  ...
+# Subtest: proven unsubmitted live payment releases reservation
+ok 48 - proven unsubmitted live payment releases reservation
+  ---
+  duration_ms: 7.236042
+  type: 'test'
+  ...
+# Subtest: restart interrupts active task without releasing unresolved reservation
+ok 49 - restart interrupts active task without releasing unresolved reservation
+  ---
+  duration_ms: 75.202625
+  type: 'test'
+  ...
+# Subtest: completed task and merchant evidence survive restart
+ok 50 - completed task and merchant evidence survive restart
+  ---
+  duration_ms: 22.288667
+  type: 'test'
+  ...
+# Subtest: LLM adapter uses trusted tool and cannot expand allowed assets
+ok 51 - LLM adapter uses trusted tool and cannot expand allowed assets
+  ---
+  duration_ms: 6.165792
+  type: 'test'
+  ...
+# Subtest: missing adapters, invalid budgets and unsafe live faults fail before task creation
+ok 52 - missing adapters, invalid budgets and unsafe live faults fail before task creation
+  ---
+  duration_ms: 1.936084
+  type: 'test'
+  ...
+# Subtest: trusted engine itself forbids real payments through relaxed baseline strategies
+ok 53 - trusted engine itself forbids real payments through relaxed baseline strategies
+  ---
+  duration_ms: 1.7025
+  type: 'test'
+  ...
+# Subtest: Bailian model execution receives only the same trusted budget-constrained data tool
+ok 54 - Bailian model execution receives only the same trusted budget-constrained data tool
+  ---
+  duration_ms: 5.047958
+  type: 'test'
+  ...
+# (node:38160) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: faultRate 0 disables injected faults
+ok 55 - faultRate 0 disables injected faults
+  ---
+  duration_ms: 24.002333
+  type: 'test'
+  ...
+# Subtest: faultRate 1 injects on every unit and preserves the idempotency contrast
+ok 56 - faultRate 1 injects on every unit and preserves the idempotency contrast
+  ---
+  duration_ms: 25.16575
+  type: 'test'
+  ...
+# Subtest: the same fault seed reproduces the same schedule
+ok 57 - the same fault seed reproduces the same schedule
+  ---
+  duration_ms: 44.680208
+  type: 'test'
+  ...
+# Subtest: engine validation rejects invalid fault controls
+ok 58 - engine validation rejects invalid fault controls
+  ---
+  duration_ms: 3.121875
+  type: 'test'
+  ...
+# (node:38161) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: reject malformed budgets, duplicate assets and unconfigured external execution
+ok 59 - reject malformed budgets, duplicate assets and unconfigured external execution
+  ---
+  duration_ms: 1.517541
+  type: 'test'
+  ...
+# Subtest: HTTP API serves structured errors, protects mutation origin, and exports real task data
+ok 60 - HTTP API serves structured errors, protects mutation origin, and exports real task data
+  ---
+  duration_ms: 43.780792
+  type: 'test'
+  ...
+# Subtest: chain verification rejects running and queued tasks before any RPC verification
+ok 61 - chain verification rejects running and queued tasks before any RPC verification
+  ---
+  duration_ms: 6.613334
+  type: 'test'
+  ...
+# Subtest: saved chain evidence becomes stale when current task payments change
+ok 62 - saved chain evidence becomes stale when current task payments change
+  ---
+  duration_ms: 5.466583
+  type: 'test'
+  ...
+# Subtest: task changes during chain verification invalidate the completed evidence snapshot
+ok 63 - task changes during chain verification invalidate the completed evidence snapshot
+  ---
+  duration_ms: 4.186209
+  type: 'test'
+  ...
+# Subtest: one chain Transfer cannot verify multiple distinct payment records
+ok 64 - one chain Transfer cannot verify multiple distinct payment records
+  ---
+  duration_ms: 3.166417
+  type: 'test'
+  ...
+# Subtest: historical payment authorization identities take precedence over current wallet settings
+ok 65 - historical payment authorization identities take precedence over current wallet settings
+  ---
+  duration_ms: 2.920292
+  type: 'test'
+  ...
+# Subtest: unknown payments prevent whole-task chain verification despite valid known receipts
+ok 66 - unknown payments prevent whole-task chain verification despite valid known receipts
+  ---
+  duration_ms: 3.151917
+  type: 'test'
+  ...
+# Subtest: recovery endpoint awaits engine recovery, preserves busy errors and enforces mutation origin
+ok 67 - recovery endpoint awaits engine recovery, preserves busy errors and enforces mutation origin
+  ---
+  duration_ms: 3.236834
+  type: 'test'
+  ...
+# Subtest: workload, price and mandate limits are validated at the HTTP boundary
+ok 68 - workload, price and mandate limits are validated at the HTTP boundary
+  ---
+  duration_ms: 0.930125
+  type: 'test'
+  ...
+# (node:38163) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: verified EIP-712 mandate binds principal, agent and hash through task, request and payment
+ok 69 - verified EIP-712 mandate binds principal, agent and hash through task, request and payment
+  ---
+  duration_ms: 18.109083
+  type: 'test'
+  ...
+# Subtest: tampering signed fields or resource list is rejected at registration
+ok 70 - tampering signed fields or resource list is rejected at registration
+  ---
+  duration_ms: 9.001291
+  type: 'test'
+  ...
+# Subtest: signed scope, agent, validity and cap checks fail before any payment adapter call
+ok 71 - signed scope, agent, validity and cap checks fail before any payment adapter call
+  ---
+  duration_ms: 8.315375
+  type: 'test'
+  ...
+# Subtest: live settlement requires a verified signed mandate outside the explicit test escape hatch
+ok 72 - live settlement requires a verified signed mandate outside the explicit test escape hatch
+  ---
+  duration_ms: 1.89475
+  type: 'test'
+  ...
+# Subtest: principal-signed revocation blocks later task creation and cannot be replayed or forged
+ok 73 - principal-signed revocation blocks later task creation and cannot be replayed or forged
+  ---
+  duration_ms: 11.05475
+  type: 'test'
+  ...
+# Subtest: mandate verification and revocation survive a database restart
+ok 74 - mandate verification and revocation survive a database restart
+  ---
+  duration_ms: 23.310125
+  type: 'test'
+  ...
+# (node:38164) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: scanTransfers chunks a bounded window and maps Transfer logs
+ok 75 - scanTransfers chunks a bounded window and maps Transfer logs
+  ---
+  duration_ms: 1.010334
+  type: 'test'
+  ...
+# Subtest: scanTransfers rejects a range larger than maxChunks
+ok 76 - scanTransfers rejects a range larger than maxChunks
+  ---
+  duration_ms: 0.199292
+  type: 'test'
+  ...
+# Subtest: deriveAuthorization rebuilds the deterministic payer and nonce without the local database
+ok 77 - deriveAuthorization rebuilds the deterministic payer and nonce without the local database
+  ---
+  duration_ms: 14.586417
+  type: 'test'
+  ...
+# Subtest: reconcileTask probes unknown live requests and records the on-chain settlement
+ok 78 - reconcileTask probes unknown live requests and records the on-chain settlement
+  ---
+  duration_ms: 10.22
+  type: 'test'
+  ...
+# Subtest: merchant reconcilePending settles a pending row from on-chain authorization evidence
+ok 79 - merchant reconcilePending settles a pending row from on-chain authorization evidence
+  ---
+  duration_ms: 15.4845
+  type: 'test'
+  ...
+# Subtest: CLI statistic arguments reject invalid values
+ok 80 - CLI statistic arguments reject invalid values
+  ---
+  duration_ms: 0.803833
+  type: 'test'
+  ...
+# Subtest: mean, sample standard deviation and 95% interval are computed from observations
+ok 81 - mean, sample standard deviation and 95% interval are computed from observations
+  ---
+  duration_ms: 0.457708
+  type: 'test'
+  ...
+# Subtest: run summaries preserve status counts and metric statistics
+ok 82 - run summaries preserve status counts and metric statistics
+  ---
+  duration_ms: 1.105167
+  type: 'test'
+  ...
+# Subtest: cross-repetition summary groups the same scenario and strategy
+ok 83 - cross-repetition summary groups the same scenario and strategy
+  ---
+  duration_ms: 0.613459
+  type: 'test'
+  ...
+# (node:38166) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: frozen Binance snapshot passes checksum validation and rejects tampering
+ok 84 - frozen Binance snapshot passes checksum validation and rejects tampering
+  ---
+  duration_ms: 3.142792
+  type: 'test'
+  ...
+# Subtest: hourly workload buys 24 candles at 0.01 USDC and keeps unit identity
+ok 85 - hourly workload buys 24 candles at 0.01 USDC and keeps unit identity
+  ---
+  duration_ms: 81.721125
+  type: 'test'
+  ...
+# Subtest: hourly concurrency obeys the task budget while weak arms overspend
+ok 86 - hourly concurrency obeys the task budget while weak arms overspend
+  ---
+  duration_ms: 23.37775
+  type: 'test'
+  ...
+# Subtest: hourly lost-response faults are injected every fifth candle
+ok 87 - hourly lost-response faults are injected every fifth candle
+  ---
+  duration_ms: 92.428583
+  type: 'test'
+  ...
+# Subtest: per-transaction cap blocks admission before signing
+ok 88 - per-transaction cap blocks admission before signing
+  ---
+  duration_ms: 4.585459
+  type: 'test'
+  ...
+# Subtest: daily cap accumulates across tasks that share a mandate
+ok 89 - daily cap accumulates across tasks that share a mandate
+  ---
+  duration_ms: 14.828417
+  type: 'test'
+  ...
+# Subtest: human intervention breakdown attributes duplicates and ignored revocation
+ok 90 - human intervention breakdown attributes duplicates and ignored revocation
+  ---
+  duration_ms: 17.86725
+  type: 'test'
+  ...
+# Subtest: unresolved live payments count as human intervention without releasing budget
+ok 91 - unresolved live payments count as human intervention without releasing budget
+  ---
+  duration_ms: 8.381291
+  type: 'test'
+  ...
+# (node:38167) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: engine completes official x402 HTTP payment flow with a mock facilitator
+ok 92 - engine completes official x402 HTTP payment flow with a mock facilitator
+  ---
+  duration_ms: 75.017958
+  type: 'test'
+  ...
+# Subtest: engine recovers lost_response through identical x402 authorization with one settlement
+ok 93 - engine recovers lost_response through identical x402 authorization with one settlement
+  ---
+  duration_ms: 26.889584
+  type: 'test'
+  ...
+# Subtest: engine recovers timeout_after_payment through identical x402 authorization with one settlement
+ok 94 - engine recovers timeout_after_payment through identical x402 authorization with one settlement
+  ---
+  duration_ms: 18.948583
+  type: 'test'
+  ...
+# Subtest: concurrent HTTP purchases cannot create signatures beyond the task budget
+ok 95 - concurrent HTTP purchases cannot create signatures beyond the task budget
+  ---
+  duration_ms: 21.449125
+  type: 'test'
+  ...
+# Subtest: revocation permits the pre-admitted HTTP purchase and blocks all new purchases
+ok 96 - revocation permits the pre-admitted HTTP purchase and blocks all new purchases
+  ---
+  duration_ms: 63.572084
+  type: 'test'
+  ...
+# Subtest: revocation after settlement still permits same-signature recovery of paid data
+ok 97 - revocation after settlement still permits same-signature recovery of paid data
+  ---
+  duration_ms: 18.193
+  type: 'test'
+  ...
+# Subtest: unknown payment survives buyer and engine restart and recovers without new authorization
+ok 98 - unknown payment survives buyer and engine restart and recovers without new authorization
+  ---
+  duration_ms: 26.0565
+  type: 'test'
+  ...
+# Subtest: hourly workload pays 0.01 USDC through the hourly route with a deterministic nonce
+ok 99 - hourly workload pays 0.01 USDC through the hourly route with a deterministic nonce
+  ---
+  duration_ms: 13.29925
+  type: 'test'
+  ...
+1..99
+# tests 99
+# suites 0
+# pass 99
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1057.899167
+
+# exit 0 at 2026-11-16T15:33:43.829Z

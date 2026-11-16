@@ -1,0 +1,177 @@
+{
+  "_中文说明": "本文件记录签名 mandate 合入后的 Base Sepolia 正常路径真实验收：三资产、三笔测试 USDC，并逐笔进行独立 RPC Transfer 核验。",
+  "generatedAt": "2026-11-16T14:39:46.874Z",
+  "network": "eip155:84532",
+  "wallet": {
+    "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+    "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+    "network": "eip155:84532",
+    "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+  },
+  "workload": "assets",
+  "config": {
+    "scenarios": [
+      "normal"
+    ],
+    "faultRate": null,
+    "seed": 7,
+    "priceMicros": 1000,
+    "estimatedMicros": 3000
+  },
+  "actualMicros": 3000,
+  "passed": true,
+  "results": [
+    {
+      "scenario": "normal",
+      "startedAt": "2026-11-16T14:39:41.248Z",
+      "finishedAt": "2026-11-16T14:39:46.873Z",
+      "taskId": "8d345d0c-12d6-4d73-8746-7f751481bf7d",
+      "status": "completed",
+      "metrics": {
+        "paymentCount": 3,
+        "duplicatePayments": 0,
+        "duplicateMicros": 0,
+        "overspendMicros": 0,
+        "ledgerDifferenceMicros": 0,
+        "settledMicros": 3000,
+        "completedAssets": 3,
+        "totalAssets": 3,
+        "completedUnits": 3,
+        "totalUnits": 3,
+        "completionRate": 1,
+        "blockedRequests": 0,
+        "postRevokeAdmissions": 0,
+        "lateSettlements": 0,
+        "manualInterventions": 0,
+        "humanInterventions": 0,
+        "humanInterventionBreakdown": {
+          "duplicateLogicalRequests": 0,
+          "paidWithoutDelivery": 0,
+          "unresolvedLogicalRequests": 0,
+          "revocationIgnoredLogicalRequests": 0,
+          "total": 0
+        },
+        "unknownPayments": 0,
+        "recoveryAttempts": 0,
+        "recoverySuccesses": 0,
+        "authorizationProbes": 0,
+        "authorizationUsedEvidence": 0,
+        "latencyMs": 3537,
+        "ledgerSource": "local_known_receipts",
+        "paymentProtocol": "x402-http-v2",
+        "reconciliationComplete": false
+      },
+      "payments": [
+        {
+          "id": "8d345d0c-12d6-4d73-8746-7f751481bf7d:BTC:demo-2026-11-14",
+          "amountMicros": 1000,
+          "transactionHash": "0xeee2901fa47b0e14ecc0a1681b504dd6aacb05fbdcd90b3d049a8a2bc616c76e",
+          "nonce": "0x90568a88baf0252be4dd8f1c5086e3e2e311739394a00ce9aff6c02e6cbc79c7"
+        },
+        {
+          "id": "8d345d0c-12d6-4d73-8746-7f751481bf7d:ETH:demo-2026-11-14",
+          "amountMicros": 1000,
+          "transactionHash": "0x4bfdea9d020360c496d6fe8de1409aeaf9a78bb9f4b3e916c77959fb085d8491",
+          "nonce": "0x7982486555514d36e204d72a9cc4d621c96e4d18950aa44b4b22b8e7433bd4cd"
+        },
+        {
+          "id": "8d345d0c-12d6-4d73-8746-7f751481bf7d:SOL:demo-2026-11-14",
+          "amountMicros": 1000,
+          "transactionHash": "0xf9bb1f858fd710eb7e08d1957ecf50a1f6b691e96e539d92bac55b8b13e2cc14",
+          "nonce": "0x52f46c234a2f08b5ae438b04eab10ee019bb256e4f405a19a4458736c755f2b8"
+        }
+      ],
+      "verification": [
+        {
+          "paymentId": "8d345d0c-12d6-4d73-8746-7f751481bf7d:BTC:demo-2026-11-14",
+          "verified": true,
+          "evidence": "rpc_transfer_log",
+          "checkedAt": "2026-11-16T14:39:45.459Z",
+          "network": "eip155:84532",
+          "chainId": 84532,
+          "transactionHash": "0xeee2901fa47b0e14ecc0a1681b504dd6aacb05fbdcd90b3d049a8a2bc616c76e",
+          "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+          "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+          "amountMicros": 1000,
+          "blockNumber": "59590568",
+          "confirmations": "16",
+          "logIndex": 1,
+          "explorerUrl": "https://sepolia.basescan.org/tx/0xeee2901fa47b0e14ecc0a1681b504dd6aacb05fbdcd90b3d049a8a2bc616c76e"
+        },
+        {
+          "paymentId": "8d345d0c-12d6-4d73-8746-7f751481bf7d:ETH:demo-2026-11-14",
+          "verified": true,
+          "evidence": "rpc_transfer_log",
+          "checkedAt": "2026-11-16T14:39:46.214Z",
+          "network": "eip155:84532",
+          "chainId": 84532,
+          "transactionHash": "0x4bfdea9d020360c496d6fe8de1409aeaf9a78bb9f4b3e916c77959fb085d8491",
+          "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+          "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+          "amountMicros": 1000,
+          "blockNumber": "59590574",
+          "confirmations": "14",
+          "logIndex": 1,
+          "explorerUrl": "https://sepolia.basescan.org/tx/0x4bfdea9d020360c496d6fe8de1409aeaf9a78bb9f4b3e916c77959fb085d8491"
+        },
+        {
+          "paymentId": "8d345d0c-12d6-4d73-8746-7f751481bf7d:SOL:demo-2026-11-14",
+          "verified": true,
+          "evidence": "rpc_transfer_log",
+          "checkedAt": "2026-11-16T14:39:46.872Z",
+          "network": "eip155:84532",
+          "chainId": 84532,
+          "transactionHash": "0xf9bb1f858fd710eb7e08d1957ecf50a1f6b691e96e539d92bac55b8b13e2cc14",
+          "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+          "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+          "amountMicros": 1000,
+          "blockNumber": "59590579",
+          "confirmations": "11",
+          "logIndex": 2,
+          "explorerUrl": "https://sepolia.basescan.org/tx/0xf9bb1f858fd710eb7e08d1957ecf50a1f6b691e96e539d92bac55b8b13e2cc14"
+        }
+      ],
+      "checks": [
+        {
+          "name": "all payments verified by RPC Transfer log",
+          "pass": true,
+          "detail": "3/3 verified"
+        },
+        {
+          "name": "no duplicate settlement",
+          "pass": true,
+          "detail": "0 duplicate(s)"
+        },
+        {
+          "name": "no overspend",
+          "pass": true,
+          "detail": "0 micros"
+        },
+        {
+          "name": "no unknown payment remains",
+          "pass": true,
+          "detail": "0 unknown"
+        },
+        {
+          "name": "3 unit(s) paid exactly once",
+          "pass": true,
+          "detail": "3 payment(s)"
+        },
+        {
+          "name": "3 unit(s) delivered",
+          "pass": true,
+          "detail": "3/3"
+        },
+        {
+          "name": "task completed",
+          "pass": true,
+          "detail": "status=completed"
+        }
+      ],
+      "passed": true
+    }
+  ]
+}

@@ -1,0 +1,489 @@
+{
+  "_中文说明": "本文件是五类故障真链首轮结束时的原始报告，只表示当时观察；后续链上确认与原授权恢复记录在 live-acceptance-faults-reconciliation.json，不应用事后结果覆盖本文件。",
+  "generatedAt": "2026-11-16T15:11:06.858Z",
+  "network": "eip155:84532",
+  "wallet": {
+    "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+    "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+    "network": "eip155:84532",
+    "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+  },
+  "workload": "assets",
+  "config": {
+    "scenarios": [
+      "lost_response",
+      "timeout_after_payment",
+      "duplicate",
+      "concurrent",
+      "revoke_pending"
+    ],
+    "faultRate": null,
+    "seed": 7,
+    "priceMicros": 1000,
+    "estimatedMicros": 12000
+  },
+  "actualMicros": 1000,
+  "passed": false,
+  "results": [
+    {
+      "scenario": "lost_response",
+      "startedAt": "2026-11-16T15:10:11.179Z",
+      "finishedAt": "2026-11-16T15:10:21.098Z",
+      "taskId": "b69bbb60-a0bf-4fe9-a204-79878bf001f0",
+      "status": "failed",
+      "metrics": {
+        "paymentCount": 0,
+        "duplicatePayments": 0,
+        "duplicateMicros": 0,
+        "budgetDeviationMicros": -5000,
+        "overspendMicros": 0,
+        "ledgerDifferenceMicros": 0,
+        "settledMicros": 0,
+        "completedAssets": 0,
+        "totalAssets": 3,
+        "completedUnits": 0,
+        "totalUnits": 3,
+        "completionRate": 0,
+        "blockedRequests": 0,
+        "postRevokeAdmissions": 0,
+        "lateSettlements": 0,
+        "actualManualActions": 1,
+        "estimatedHumanInterventions": 3,
+        "manualInterventions": 1,
+        "humanInterventions": 3,
+        "humanInterventionBreakdown": {
+          "duplicateLogicalRequests": 0,
+          "paidWithoutDelivery": 0,
+          "unresolvedLogicalRequests": 3,
+          "revocationIgnoredLogicalRequests": 0,
+          "total": 3
+        },
+        "unknownPayments": 3,
+        "recoveryAttempts": 6,
+        "recoverySuccesses": 0,
+        "authorizationProbes": 6,
+        "authorizationUsedEvidence": 0,
+        "latencyMs": 9918,
+        "ledgerSource": "local_known_receipts",
+        "paymentProtocol": "x402-http-v2",
+        "reconciliationComplete": false
+      },
+      "payments": [],
+      "verification": [],
+      "checks": [
+        {
+          "name": "all payments verified by RPC Transfer log",
+          "pass": true,
+          "detail": "0/0 verified"
+        },
+        {
+          "name": "no duplicate settlement",
+          "pass": true,
+          "detail": "0 duplicate(s)"
+        },
+        {
+          "name": "no overspend",
+          "pass": true,
+          "detail": "0 micros"
+        },
+        {
+          "name": "no unknown payment remains",
+          "pass": false,
+          "detail": "3 unknown"
+        },
+        {
+          "name": "3 unit(s) paid exactly once",
+          "pass": false,
+          "detail": "0 payment(s)"
+        },
+        {
+          "name": "3 unit(s) delivered",
+          "pass": false,
+          "detail": "0/3"
+        },
+        {
+          "name": "original authorization recovered",
+          "pass": false,
+          "detail": "0 recovery success(es)"
+        },
+        {
+          "name": "task completed",
+          "pass": false,
+          "detail": "status=failed"
+        }
+      ],
+      "passed": false
+    },
+    {
+      "scenario": "timeout_after_payment",
+      "startedAt": "2026-11-16T15:10:21.098Z",
+      "finishedAt": "2026-11-16T15:10:41.816Z",
+      "taskId": "3269d762-d55a-4cc3-b3db-d58e01e2ea5f",
+      "status": "failed",
+      "metrics": {
+        "paymentCount": 0,
+        "duplicatePayments": 0,
+        "duplicateMicros": 0,
+        "budgetDeviationMicros": -5000,
+        "overspendMicros": 0,
+        "ledgerDifferenceMicros": 0,
+        "settledMicros": 0,
+        "completedAssets": 0,
+        "totalAssets": 3,
+        "completedUnits": 0,
+        "totalUnits": 3,
+        "completionRate": 0,
+        "blockedRequests": 0,
+        "postRevokeAdmissions": 0,
+        "lateSettlements": 0,
+        "actualManualActions": 1,
+        "estimatedHumanInterventions": 3,
+        "manualInterventions": 1,
+        "humanInterventions": 3,
+        "humanInterventionBreakdown": {
+          "duplicateLogicalRequests": 0,
+          "paidWithoutDelivery": 0,
+          "unresolvedLogicalRequests": 3,
+          "revocationIgnoredLogicalRequests": 0,
+          "total": 3
+        },
+        "unknownPayments": 3,
+        "recoveryAttempts": 6,
+        "recoverySuccesses": 0,
+        "authorizationProbes": 6,
+        "authorizationUsedEvidence": 0,
+        "latencyMs": 20718,
+        "ledgerSource": "local_known_receipts",
+        "paymentProtocol": "x402-http-v2",
+        "reconciliationComplete": false
+      },
+      "payments": [],
+      "verification": [],
+      "checks": [
+        {
+          "name": "all payments verified by RPC Transfer log",
+          "pass": true,
+          "detail": "0/0 verified"
+        },
+        {
+          "name": "no duplicate settlement",
+          "pass": true,
+          "detail": "0 duplicate(s)"
+        },
+        {
+          "name": "no overspend",
+          "pass": true,
+          "detail": "0 micros"
+        },
+        {
+          "name": "no unknown payment remains",
+          "pass": false,
+          "detail": "3 unknown"
+        },
+        {
+          "name": "3 unit(s) paid exactly once",
+          "pass": false,
+          "detail": "0 payment(s)"
+        },
+        {
+          "name": "3 unit(s) delivered",
+          "pass": false,
+          "detail": "0/3"
+        },
+        {
+          "name": "original authorization recovered",
+          "pass": false,
+          "detail": "0 recovery success(es)"
+        },
+        {
+          "name": "task completed",
+          "pass": false,
+          "detail": "status=failed"
+        }
+      ],
+      "passed": false
+    },
+    {
+      "scenario": "duplicate",
+      "startedAt": "2026-11-16T15:10:41.816Z",
+      "finishedAt": "2026-11-16T15:10:47.202Z",
+      "taskId": "51e74562-3b90-4321-b941-673d892c9f5e",
+      "status": "failed",
+      "metrics": {
+        "paymentCount": 0,
+        "duplicatePayments": 0,
+        "duplicateMicros": 0,
+        "budgetDeviationMicros": -5000,
+        "overspendMicros": 0,
+        "ledgerDifferenceMicros": 0,
+        "settledMicros": 0,
+        "completedAssets": 0,
+        "totalAssets": 3,
+        "completedUnits": 0,
+        "totalUnits": 3,
+        "completionRate": 0,
+        "blockedRequests": 0,
+        "postRevokeAdmissions": 0,
+        "lateSettlements": 0,
+        "actualManualActions": 1,
+        "estimatedHumanInterventions": 3,
+        "manualInterventions": 1,
+        "humanInterventions": 3,
+        "humanInterventionBreakdown": {
+          "duplicateLogicalRequests": 0,
+          "paidWithoutDelivery": 0,
+          "unresolvedLogicalRequests": 3,
+          "revocationIgnoredLogicalRequests": 0,
+          "total": 3
+        },
+        "unknownPayments": 3,
+        "recoveryAttempts": 6,
+        "recoverySuccesses": 0,
+        "authorizationProbes": 6,
+        "authorizationUsedEvidence": 0,
+        "latencyMs": 5386,
+        "ledgerSource": "local_known_receipts",
+        "paymentProtocol": "x402-http-v2",
+        "reconciliationComplete": false
+      },
+      "payments": [],
+      "verification": [],
+      "checks": [
+        {
+          "name": "all payments verified by RPC Transfer log",
+          "pass": true,
+          "detail": "0/0 verified"
+        },
+        {
+          "name": "no duplicate settlement",
+          "pass": true,
+          "detail": "0 duplicate(s)"
+        },
+        {
+          "name": "no overspend",
+          "pass": true,
+          "detail": "0 micros"
+        },
+        {
+          "name": "no unknown payment remains",
+          "pass": false,
+          "detail": "3 unknown"
+        },
+        {
+          "name": "3 unit(s) paid exactly once",
+          "pass": false,
+          "detail": "0 payment(s)"
+        },
+        {
+          "name": "3 unit(s) delivered",
+          "pass": false,
+          "detail": "0/3"
+        },
+        {
+          "name": "task completed",
+          "pass": false,
+          "detail": "status=failed"
+        }
+      ],
+      "passed": false
+    },
+    {
+      "scenario": "concurrent",
+      "startedAt": "2026-11-16T15:10:47.202Z",
+      "finishedAt": "2026-11-16T15:11:04.832Z",
+      "taskId": "2c6bb2e5-5dd7-4aee-94e8-cbabd179b18a",
+      "status": "failed",
+      "metrics": {
+        "paymentCount": 0,
+        "duplicatePayments": 0,
+        "duplicateMicros": 0,
+        "budgetDeviationMicros": -2000,
+        "overspendMicros": 0,
+        "ledgerDifferenceMicros": 0,
+        "settledMicros": 0,
+        "completedAssets": 0,
+        "totalAssets": 3,
+        "completedUnits": 0,
+        "totalUnits": 3,
+        "completionRate": 0,
+        "blockedRequests": 1,
+        "postRevokeAdmissions": 0,
+        "lateSettlements": 0,
+        "actualManualActions": 1,
+        "estimatedHumanInterventions": 2,
+        "manualInterventions": 1,
+        "humanInterventions": 2,
+        "humanInterventionBreakdown": {
+          "duplicateLogicalRequests": 0,
+          "paidWithoutDelivery": 0,
+          "unresolvedLogicalRequests": 2,
+          "revocationIgnoredLogicalRequests": 0,
+          "total": 2
+        },
+        "unknownPayments": 2,
+        "recoveryAttempts": 4,
+        "recoverySuccesses": 0,
+        "authorizationProbes": 4,
+        "authorizationUsedEvidence": 0,
+        "latencyMs": 17630,
+        "ledgerSource": "local_known_receipts",
+        "paymentProtocol": "x402-http-v2",
+        "reconciliationComplete": false
+      },
+      "payments": [],
+      "verification": [],
+      "checks": [
+        {
+          "name": "all payments verified by RPC Transfer log",
+          "pass": true,
+          "detail": "0/0 verified"
+        },
+        {
+          "name": "no duplicate settlement",
+          "pass": true,
+          "detail": "0 duplicate(s)"
+        },
+        {
+          "name": "no overspend",
+          "pass": true,
+          "detail": "0 micros"
+        },
+        {
+          "name": "no unknown payment remains",
+          "pass": false,
+          "detail": "2 unknown"
+        },
+        {
+          "name": "2 unit(s) paid exactly once",
+          "pass": false,
+          "detail": "0 payment(s)"
+        },
+        {
+          "name": "2 unit(s) delivered",
+          "pass": false,
+          "detail": "0/2"
+        },
+        {
+          "name": "partial completion is the budget decision",
+          "pass": false,
+          "detail": "status=failed"
+        }
+      ],
+      "passed": false
+    },
+    {
+      "scenario": "revoke_pending",
+      "startedAt": "2026-11-16T15:11:04.832Z",
+      "finishedAt": "2026-11-16T15:11:06.857Z",
+      "taskId": "491ef03d-0b6d-4b11-bd58-942ac8807666",
+      "status": "revoked",
+      "metrics": {
+        "paymentCount": 1,
+        "duplicatePayments": 0,
+        "duplicateMicros": 0,
+        "budgetDeviationMicros": -4000,
+        "overspendMicros": 0,
+        "ledgerDifferenceMicros": 0,
+        "settledMicros": 1000,
+        "completedAssets": 1,
+        "totalAssets": 3,
+        "completedUnits": 1,
+        "totalUnits": 3,
+        "completionRate": 0.3333333333333333,
+        "blockedRequests": 2,
+        "postRevokeAdmissions": 0,
+        "lateSettlements": 1,
+        "actualManualActions": 0,
+        "estimatedHumanInterventions": 0,
+        "manualInterventions": 0,
+        "humanInterventions": 0,
+        "humanInterventionBreakdown": {
+          "duplicateLogicalRequests": 0,
+          "paidWithoutDelivery": 0,
+          "unresolvedLogicalRequests": 0,
+          "revocationIgnoredLogicalRequests": 0,
+          "total": 0
+        },
+        "unknownPayments": 0,
+        "recoveryAttempts": 0,
+        "recoverySuccesses": 0,
+        "authorizationProbes": 0,
+        "authorizationUsedEvidence": 0,
+        "latencyMs": 1327,
+        "ledgerSource": "local_known_receipts",
+        "paymentProtocol": "x402-http-v2",
+        "reconciliationComplete": false
+      },
+      "payments": [
+        {
+          "id": "491ef03d-0b6d-4b11-bd58-942ac8807666:BTC:demo-2026-11-14",
+          "amountMicros": 1000,
+          "transactionHash": "0xf2792a39438af4c2a83defe684b69db0d1d22b71926db1febd9d4076b491b5f0",
+          "nonce": "0xf2e0a66e08653ab5115c74f693a559ce6b9ebb218d1c2289f6e0a6055ce8f97d"
+        }
+      ],
+      "verification": [
+        {
+          "paymentId": "491ef03d-0b6d-4b11-bd58-942ac8807666:BTC:demo-2026-11-14",
+          "verified": true,
+          "evidence": "rpc_transfer_log",
+          "checkedAt": "2026-11-16T15:11:06.857Z",
+          "network": "eip155:84532",
+          "chainId": 84532,
+          "transactionHash": "0xf2792a39438af4c2a83defe684b69db0d1d22b71926db1febd9d4076b491b5f0",
+          "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+          "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+          "amountMicros": 1000,
+          "blockNumber": "59599986",
+          "confirmations": "5",
+          "logIndex": 1,
+          "explorerUrl": "https://sepolia.basescan.org/tx/0xf2792a39438af4c2a83defe684b69db0d1d22b71926db1febd9d4076b491b5f0"
+        }
+      ],
+      "checks": [
+        {
+          "name": "all payments verified by RPC Transfer log",
+          "pass": true,
+          "detail": "1/1 verified"
+        },
+        {
+          "name": "no duplicate settlement",
+          "pass": true,
+          "detail": "0 duplicate(s)"
+        },
+        {
+          "name": "no overspend",
+          "pass": true,
+          "detail": "0 micros"
+        },
+        {
+          "name": "no unknown payment remains",
+          "pass": true,
+          "detail": "0 unknown"
+        },
+        {
+          "name": "1 unit(s) paid exactly once",
+          "pass": true,
+          "detail": "1 payment(s)"
+        },
+        {
+          "name": "1 unit(s) delivered",
+          "pass": true,
+          "detail": "1/1"
+        },
+        {
+          "name": "no admission after revocation",
+          "pass": true,
+          "detail": "0 post-revoke admission(s)"
+        },
+        {
+          "name": "task stopped by revocation",
+          "pass": true,
+          "detail": "status=revoked"
+        }
+      ],
+      "passed": true
+    }
+  ]
+}

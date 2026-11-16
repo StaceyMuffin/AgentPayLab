@@ -1,0 +1,46 @@
+{
+  "_中文说明": "本文件记录更新版百炼 Qwen Agent 的一笔 Base Sepolia 正常路径真实付款；该运行早于 EIP-712 签名 mandate 合入。",
+  "date": "2026-11-16T08:23:00.000Z",
+  "network": "eip155:84532",
+  "chainId": 84532,
+  "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "wallet": {
+    "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+    "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC"
+  },
+  "taskId": "1794128d-f407-471f-b59f-383b607987b9",
+  "task": {
+    "workload": "assets",
+    "assets": ["BTC"],
+    "strategy": "controlled",
+    "scenario": "normal",
+    "agentMode": "bailian",
+    "model": "qwen-plus",
+    "settlementMode": "base-sepolia",
+    "status": "completed",
+    "budgetMicros": 1000,
+    "spentMicros": 1000,
+    "reservedMicros": 0,
+    "delivered": 1
+  },
+  "payment": {
+    "transactionHash": "0xdba31964bfb285d0339a858cad42920cb564530f6208dbf504e9655a17ad41c7",
+    "amountMicros": 1000,
+    "blockNumber": "59469869",
+    "explorerUrl": "https://sepolia.basescan.org/tx/0xdba31964bfb285d0339a858cad42920cb564530f6208dbf504e9655a17ad41c7"
+  },
+  "agentTrace": [
+    "round 1: model selected get_market_data(BTC)",
+    "request admitted with a 0.001 USDC reservation",
+    "x402 settlement returned a receipt",
+    "BTC data returned to the model",
+    "round 2: model produced the Chinese summary"
+  ],
+  "independentVerification": {
+    "verified": true,
+    "evidence": "rpc_transfer_log",
+    "unknownPayments": 0,
+    "scope": "Only existing transaction hashes are verified; this does not prove that no unknown payment exists."
+  },
+  "note": "Real Qwen (Bailian qwen-plus) task on the merged build with the project Codes wallet. The LLM key active at run time was the 5017 Bailian key, used with explicit authorization; the user's own tokenlink/hy4 configuration is present but commented out in .env."
+}

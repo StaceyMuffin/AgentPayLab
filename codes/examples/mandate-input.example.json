@@ -1,0 +1,16 @@
+{
+  "_中文说明": "这是本地模拟授权输入示例。复制后可修改公开范围和限额；不要把私钥写进 JSON。该说明字段不会进入 EIP-712 签名正文。",
+  "mandateId": "demo-user-2026-01",
+  "agentId": "agentpay:scripted",
+  "allowedResources": [
+    "market-data/BTC",
+    "market-data/ETH",
+    "market-data/SOL"
+  ],
+  "payTo": "0x0000000000000000000000000000000000000000",
+  "network": "agentpay:simulated",
+  "asset": "simulated:USDC",
+  "perCallCapMicros": 1000,
+  "taskCapMicros": 5000,
+  "dailyCapMicros": 10000
+}

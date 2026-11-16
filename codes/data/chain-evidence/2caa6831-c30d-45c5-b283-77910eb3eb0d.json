@@ -1,0 +1,30 @@
+{
+  "_中文说明": "这是单个真实任务的 Base Sepolia 链上核验证据，记录匹配付款人、收款人、代币和金额的 Transfer；它不证明未知付款不存在。",
+  "taskId": "2caa6831-c30d-45c5-b283-77910eb3eb0d",
+  "checkedAt": "2026-11-16T07:50:55.192Z",
+  "payments": [
+    {
+      "paymentId": "2caa6831-c30d-45c5-b283-77910eb3eb0d:BTC:demo-2026-11-14",
+      "discovered": false,
+      "verified": true,
+      "evidence": "rpc_transfer_log",
+      "checkedAt": "2026-11-16T07:50:55.191Z",
+      "network": "eip155:84532",
+      "chainId": 84532,
+      "transactionHash": "0xe505df7f7dae8080473251c31be160243cdad739926cdba7067b1136988c5ebd",
+      "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+      "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC",
+      "amountMicros": 1000,
+      "blockNumber": "59467925",
+      "confirmations": "8",
+      "logIndex": 2,
+      "explorerUrl": "https://sepolia.basescan.org/tx/0xe505df7f7dae8080473251c31be160243cdad739926cdba7067b1136988c5ebd"
+    }
+  ],
+  "unknownPayments": 0,
+  "taskStamp": "{\"status\":\"completed\",\"payments\":[[\"2caa6831-c30d-45c5-b283-77910eb3eb0d:BTC:demo-2026-11-14\",\"0xe505df7f7dae8080473251c31be160243cdad739926cdba7067b1136988c5ebd\"]],\"unknown\":[]}",
+  "stale": false,
+  "verified": true,
+  "scope": "仅核验已有交易哈希；不证明未知付款不存在。"
+}

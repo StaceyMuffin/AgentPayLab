@@ -1,0 +1,17 @@
+{
+  "_中文说明": "这是 Base Sepolia 签名 mandate 的输入示例。使用前替换收款地址并核对资源范围；不要把 principal 私钥或付款私钥写进 JSON。",
+  "mandateId": "demo-live-1",
+  "agentId": "agentpay:scripted",
+  "allowedResources": [
+    "market-data/BTC",
+    "market-data/ETH",
+    "market-data/SOL"
+  ],
+  "payTo": "<YOUR_PAY_TO_ADDRESS>",
+  "network": "eip155:84532",
+  "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "perCallCapMicros": 1000,
+  "taskCapMicros": 5000,
+  "dailyCapMicros": 100000000,
+  "revocationEpoch": 0
+}

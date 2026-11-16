@@ -1,0 +1,41 @@
+{
+  "_中文说明": "这是 AgentPay Lab 的 npm 项目配置，定义运行命令、Node.js 版本和依赖；它不是实验结果或授权文件。",
+  "name": "agentpay-lab",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "MSBD5017 agent payment reliability experiment console (5017 base + Codes capabilities)",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env scripts/start-lab.js",
+    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "test": "node --test test/*.test.js",
+    "test:log": "node scripts/run-tests.js",
+    "benchmark": "node scripts/benchmark.js",
+    "benchmark:hours": "node scripts/benchmark.js --workload hours",
+    "merchant": "node --env-file-if-exists=.env server/live-merchant.js",
+    "live:check": "node --env-file-if-exists=.env scripts/live-smoke.js",
+    "live:acceptance": "node --env-file-if-exists=.env scripts/live-acceptance.js",
+    "scan:transfers": "node --env-file-if-exists=.env scripts/scan-transfers.js",
+    "live:setup": "node scripts/setup-testnet.js",
+    "live:preflight": "node --env-file-if-exists=.env scripts/live-preflight.js",
+    "sanitize": "node scripts/sanitize-public.js",
+    "secrets:check": "node scripts/check-secrets.js",
+    "hooks:install": "git config core.hooksPath .githooks",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "mandate:sign": "node --env-file-if-exists=.env scripts/mandate-cli.js sign",
+    "mandate:revoke": "node --env-file-if-exists=.env scripts/mandate-cli.js revoke"
+  },
+  "dependencies": {
+    "@fontsource/manrope": "5.2.8",
+    "@x402/core": "2.31.0",
+    "@x402/evm": "2.31.0",
+    "@x402/express": "2.31.0",
+    "@x402/extensions": "2.31.0",
+    "@x402/fetch": "2.31.0",
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "openai": "^6.9.1",
+    "viem": "^2.38.6"
+  }
+}

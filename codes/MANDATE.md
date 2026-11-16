@@ -1,0 +1,122 @@
+# EIP-712 Agent 支付授权
+
+## 1. 解决的问题
+
+x402 负责一次 HTTP 付费请求的报价、支付授权和结算，但不会替项目定义“哪个用户允许哪个 Agent 在什么范围内花多少钱”。本项目在 x402 外增加 `AgentMandate`：用户离线签署一份 EIP-712 结构化授权，控制器验证后才允许 Agent 的数据请求进入预算预留与 x402 支付。
+
+该层回答四个可审计问题：
+
+1. 谁授权：`principal`；
+2. 授权谁：`agentId`；
+3. 允许买什么、付给谁、在哪个网络和用什么资产：资源哈希、`payTo`、`network`、`asset`；
+4. 最多花多少、何时有效、如何撤销：单次/任务/每日上限、有效期、nonce 和 revocation epoch。
+
+请求、支付授权、任务和撤销的状态流转见 [STATE.md](STATE.md)。
+
+## 2. EIP-712 数据结构
+
+固定 domain：
+
+```json
+{ "name": "AgentPay Lab", "version": "1", "chainId": 84532 }
+```
+
+`AgentMandate` 字段：
+
+| 字段 | 作用 |
+| --- | --- |
+| `mandateId` | 本地 registry 中的稳定授权标识 |
+| `principal` | 用户 EVM 地址；必须与签名恢复地址一致 |
+| `agentId` | `agentpay:scripted`、`agentpay:bailian` 或 `agentpay:openai` |
+| `allowedResourcesHash` | 排序、去重后的精确资源列表的 Keccak-256 |
+| `payTo` | 唯一允许的收款地址 |
+| `network` | `eip155:84532` 或仅供模拟的 `agentpay:simulated` |
+| `asset` | Base Sepolia 测试 USDC 地址或 `simulated:USDC` |
+| `perCallCapMicros` | 单次请求上限，单位为 1e-6 USDC |
+| `taskCapMicros` | 单任务累计上限 |
+| `dailyCapMicros` | 同一 mandate 跨任务 UTC 日累计上限 |
+| `validAfter` / `validBefore` | Unix 秒有效窗口 |
+| `nonce` | principal 下不可复用的 bytes32 |
+| `revocationEpoch` | 撤销版本；签名撤销必须递增 |
+
+资源列表不只保存在 JSON 中，还必须与签名内的 `allowedResourcesHash` 一致。目前采用精确资源名，例如 `market-data/BTC`、`market-data/ETH`、`market-data/SOL` 和 `market-data/hour/144`。
+
+## 3. 执行与持久化
+
+1. `POST /api/mandates` 验证 EIP-712 签名、资源哈希、有效期和 nonce 唯一性，然后写入 SQLite registry。
+2. 创建任务时检查 Agent、资源、网络、资产、收款人、单次上限和任务上限；Base Sepolia 不接受未签名授权。
+3. 每次预算准入时再次检查授权是否存在、是否过期、是否被撤销、epoch 是否变化、资源和金额是否仍在范围内。
+4. 签名 mandate 只允许完整任务控制器执行，不能选择 baseline/idempotent 绕开预算、幂等或撤销。三策略弱对照继续使用明确标记的本地未签名模拟授权。
+5. `mandateHash`、`principal`、`agentId` 和 `mandateEpoch` 会复制到 task、request 和 payment 记录，导出任务 JSON 时可以逐层核对。
+
+签名只授权控制器准入，不直接移动 USDC。真正的测试网支付仍由受控 x402 payer 钱包按单次报价签署 EIP-3009 授权；principal 与 payer 可以是不同地址，这正是“用户委托 Agent/执行器支付”的边界。
+
+## 4. 离线签名与导入
+
+不要把用户私钥提交给服务器、浏览器表单或 JSON 文件。复制并修改 `examples/mandate-input.example.json`，然后通过环境变量调用本地签名工具：
+
+```sh
+MANDATE_PRIVATE_KEY=0x... npm run mandate:sign -- examples/mandate-input.example.json --out signed-mandate.json
+```
+
+在实验台“高级设置 → 支付授权”中导入生成的 JSON。也可以调用：
+
+```sh
+curl -X POST http://127.0.0.1:4317/api/mandates \
+  -H 'Content-Type: application/json' \
+  --data-binary @signed-mandate.json
+```
+
+示例文件默认用于本地模拟。测试网文件必须改为：
+
+- `network`: `eip155:84532`
+- `asset`: `0x036CbD53842c5426634e7929541eC2318f3dCF7e`
+- `payTo`: 与本机 `X402_PAY_TO` 完全相同
+- `agentId`: 与选择的 Agent 模式一致
+
+## 5. 签名撤销
+
+撤销不是删除数据库行，也不能撤回已经结算的链上转账。用户用同一个 principal 私钥签署 `RevokeMandate`：
+
+```sh
+MANDATE_PRIVATE_KEY=0x... npm run mandate:revoke -- signed-mandate.json --out revocation.json
+```
+
+将 `revocation.json` 导入同一个 UI 文件入口，或提交：
+
+```sh
+curl -X POST http://127.0.0.1:4317/api/mandates/MANDATE_ID/revoke \
+  -H 'Content-Type: application/json' \
+  --data-binary @revocation.json
+```
+
+服务器验证 principal、mandate ID、原 nonce、递增 epoch、签名和五分钟时钟窗口。撤销后：
+
+- 所有引用该 mandate 的任务都会拒绝新的付款准入；
+- 撤销前已获准或已提交的付款仍可能完成；
+- 已经结算但响应丢失的请求仍可复用原支付授权取回数据，不生成新授权。
+
+## 6. API
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| `GET` | `/api/mandates` | 列出已验证授权的公开字段 |
+| `POST` | `/api/mandates` | 验证并登记签名授权 |
+| `GET` | `/api/mandates/:id` | 读取单个授权状态 |
+| `POST` | `/api/mandates/:id/revoke` | 验证并登记签名撤销 |
+
+API 和任务状态不会返回用户私钥。签名本身保存在本机 registry，但不进入任务事件和前端公开状态；事件只显示 mandate hash 与公开身份。
+
+## 7. 已验证与当前边界
+
+`test/mandate.test.js` 覆盖：有效签名、字段篡改、资源清单篡改、错误 signer、资源/预算越权、未来生效、测试网强制签名、签名撤销、伪造撤销和数据库重启。现有 x402、恢复、预算和对照实验回归测试继续运行。
+
+当前没有实现：
+
+- MetaMask / WalletConnect 交互式签名；
+- 智能合约或链上 mandate registry；
+- ERC-1271 合约钱包签名；
+- 多设备共享撤销状态；
+- principal 直接保管或暴露 x402 payer 私钥。
+
+因此准确表述是“用户签名 + 本地可信控制器 registry”，不能称为链上授权合约。

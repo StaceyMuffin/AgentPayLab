@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-16T07:50:55.191Z",
+  "network": "eip155:84532",
+  "chainId": 84532,
+  "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "wallet": {
+    "payer": "0x15d312e112a882dF8c5DD6409A85476c6A2726b8",
+    "payTo": "0x2fe546Aae56c52B68FEF54613928e61FBCf9c9dC"
+  },
+  "taskId": "2caa6831-c30d-45c5-b283-77910eb3eb0d",
+  "task": {
+    "workload": "assets",
+    "assets": ["BTC"],
+    "strategy": "controlled",
+    "scenario": "normal",
+    "agentMode": "scripted",
+    "settlementMode": "base-sepolia",
+    "status": "completed",
+    "budgetMicros": 1000,
+    "spentMicros": 1000,
+    "reservedMicros": 0,
+    "delivered": 1
+  },
+  "payment": {
+    "paymentId": "2caa6831-c30d-45c5-b283-77910eb3eb0d:BTC:demo-2026-11-14",
+    "transactionHash": "0xe505df7f7dae8080473251c31be160243cdad739926cdba7067b1136988c5ebd",
+    "amountMicros": 1000,
+    "blockNumber": "59467925",
+    "confirmations": "8",
+    "logIndex": 2,
+    "explorerUrl": "https://sepolia.basescan.org/tx/0xe505df7f7dae8080473251c31be160243cdad739926cdba7067b1136988c5ebd"
+  },
+  "independentVerification": {
+    "verified": true,
+    "evidence": "rpc_transfer_log",
+    "unknownPayments": 0,
+    "scope": "Only existing transaction hashes are verified; this does not prove that no unknown payment exists."
+  },
+  "note": "First acceptance run on the merged build after switching .env to the project Codes wallet. Normal path only; fault scenarios and the 24-candle workload remain to be re-accepted."
+}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153e35">
+  <meta name="description" content="MSBD5017 中期演示：AI Agent 付费数据任务、预算控制、幂等重试与支付对账实验台。">
+  <title>AgentPay Lab · 支付可靠性实验台</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <a class="brand" href="#workspace" aria-label="AgentPay Lab 首页">
+        <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true"><path d="M5 28 18 6l13 22H5Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 22h12M15 16h6" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="28" r="3" fill="currentColor"/></svg>
+        <span>AgentPay <b>Lab</b></span>
+      </a>
+      <p class="brand-description">让 Agent 的支付可验证</p>
+      <nav class="main-nav">
+        <a href="#workspace" class="nav-item active" data-view="workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M8 10h13"/></svg><span>实验工作台</span></a>
+        <a href="#compare" class="nav-item" data-view="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h17M7 16V9M13 16V4M19 16v-5"/></svg><span>对照实验</span></a>
+        <a href="#connections" class="nav-item" data-view="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6M8 17l-2 2a4.2 4.2 0 0 1-6-6l4-4a4.2 4.2 0 0 1 6 0m4-2 2-2a4.2 4.2 0 0 1 6 6l-4 4a4.2 4.2 0 0 1-6 0" transform="translate(1 0) scale(.95)"/></svg><span>接入说明</span></a>
+      </nav>
+      <section class="sidebar-history" aria-labelledby="history-title">
+        <div class="side-heading"><h2 id="history-title">最近任务</h2><button id="refresh-history" class="icon-button" title="刷新任务列表" aria-label="刷新任务列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 8a7 7 0 0 1 12-2l2 6M4 12l2 6a7 7 0 0 0 12-2"/></svg></button></div>
+        <div id="task-history" class="task-history"><p class="sidebar-empty">运行后，任务会保存在这里。</p></div>
+      </section>
+      <div class="sidebar-footer">
+        <span class="connection-indicator" id="server-indicator"><i></i>正在连接本地服务</span>
+        <p>MSBD5017 · Course Project<br>中期演示 · 本地实验环境</p>
+      </div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <header class="topbar"><span id="breadcrumb">项目 / 实验工作台</span><button id="mobile-history-toggle" class="mobile-history-toggle" aria-expanded="false" aria-controls="task-history">最近任务</button><span class="environment-pill" id="environment-pill"><span class="dot"></span><span id="environment-label">模拟结算 · 合成快照</span></span></header>
+      <div id="global-error" class="global-error" role="alert" hidden></div>
+
+      <section id="view-workspace" class="view">
+        <div class="page-heading"><div><h1>Agent 支付实验台</h1><p>观察故障下的付款与交付。</p></div><button class="button secondary small" id="new-task"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新任务</button></div>
+        <div class="execution-pipeline" id="execution-pipeline" aria-label="任务实际执行状态">
+          <div class="pipeline-step" data-stage="admission"><span class="path-index">1</span><span><b>请求准入</b></span></div>
+          <div class="pipeline-step" data-stage="reserve"><span class="path-index">2</span><span><b>预算预留</b></span></div>
+          <div class="pipeline-step" data-stage="settle"><span class="path-index">3</span><span><b>支付结算</b></span></div>
+          <div class="pipeline-step" data-stage="deliver"><span class="path-index">4</span><span><b>数据交付</b></span></div>
+          <div class="pipeline-step" data-stage="reconcile"><span class="path-index">5</span><span><b>恢复对账</b></span></div>
+        </div>
+
+        <div class="workspace-grid">
+          <section class="task-composer panel" aria-labelledby="composer-title">
+            <div class="section-heading composer-heading"><div><h2 id="composer-title">实验配置</h2></div><button type="submit" form="task-form" class="button primary run-button" id="run-task" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z"/></svg><span>开始实验</span></button></div>
+            <div id="experiment-preview" class="experiment-preview" aria-label="当前实验配置摘要"></div>
+            <form id="task-form">
+              <label for="task-prompt">给 Agent 的任务</label>
+              <textarea id="task-prompt" name="prompt" rows="4" maxlength="2000" required>获取 BTC、ETH、SOL 的市场快照，比较 24 小时变化，并总结数据结果。</textarea>
+              <label for="workload">数据任务类型</label>
+              <select id="workload" name="workload"><option value="assets">3 资产快照 · BTC / ETH / SOL</option><option value="hours">24 小时历史 K 线 · BTC</option></select>
+              <fieldset class="asset-field"><legend>需要的数据</legend><div class="asset-options"><label><input type="checkbox" name="assets" value="BTC" checked><span>BTC</span></label><label><input type="checkbox" name="assets" value="ETH" checked><span>ETH</span></label><label><input type="checkbox" name="assets" value="SOL" checked><span>SOL</span></label></div></fieldset>
+              <label for="scenario">实验场景</label>
+              <select id="scenario" name="scenario"><option value="lost_response">响应丢失后的重试</option><option value="normal">正常执行</option><option value="duplicate">重复提交相同请求</option><option value="concurrent">并发请求与预算竞争</option><option value="revoke_pending">付款途中撤销任务</option></select>
+              <p id="scenario-description" class="field-hint"></p>
+              <label for="strategy">控制策略</label>
+              <select id="strategy" name="strategy"><option value="controlled">完整控制器 · 预算 + 幂等 + 撤销</option><option value="idempotent">仅请求幂等</option><option value="baseline">基线 · 每次调用独立付款</option></select>
+              <div class="label-row"><label for="budget">任务预算</label><span>USDC</span></div>
+              <input id="budget" name="budget" type="text" inputmode="decimal" value="0.005" pattern="[0-9]+(\.[0-9]{1,6})?" required aria-describedby="budget-hint">
+              <p id="budget-hint" class="field-hint">每份数据 0.001 USDC，取齐 3 份需要 0.003 USDC。</p>
+              <details class="mode-details"><summary>高级设置 <span id="mode-summary">脚本 · 模拟</span></summary><div class="mode-fields"><label for="agent-mode">Agent</label><select id="agent-mode"><option value="scripted">确定性脚本（无需密钥）</option><option value="bailian" disabled>阿里云百炼 / Qwen（待配置）</option></select><label for="settlement-mode">支付结算</label><select id="settlement-mode"><option value="simulated">本地模拟结算</option><option value="base-sepolia" disabled>Base Sepolia（待配置）</option></select><p class="field-hint" id="settlement-hint">本地模拟，不上链。</p><label for="mandate-id">支付授权</label><select id="mandate-id"><option value="local-default">本地实验授权（未签名）</option></select><label class="mandate-import" for="mandate-file">导入授权 / 撤销 JSON</label><input id="mandate-file" type="file" accept="application/json,.json"><p class="field-hint" id="mandate-hint">测试网必须使用用户签名授权。</p><div class="label-row"><label for="daily-cap">日限额</label><span>USDC</span></div><input id="daily-cap" type="text" inputmode="decimal" value="100" pattern="[0-9]+(\.[0-9]{1,6})?" aria-describedby="daily-cap-hint"><p class="field-hint" id="daily-cap-hint">签名授权会作为硬上限。</p></div></details>
+              <p id="form-error" class="form-error" role="alert" hidden></p>
+            </form>
+          </section>
+
+          <section class="task-observer panel" aria-labelledby="observer-title">
+            <div class="section-heading observer-heading"><h2 id="observer-title">运行观察</h2><span id="task-status" class="status-chip status-ready">等待开始</span></div>
+            <div id="task-meta" class="task-meta"><span>选择一个场景，开始第一轮实验。</span></div>
+            <section class="observer-kpis" aria-label="任务核心指标">
+              <div><span>数据交付</span><strong id="kpi-delivery">—</strong></div>
+              <div><span>付款</span><strong id="kpi-payments">—</strong></div>
+              <div><span>重复</span><strong id="kpi-duplicates">—</strong></div>
+              <div><span>未知</span><strong id="kpi-unknown">—</strong></div>
+            </section>
+            <section class="budget-section" aria-label="任务预算分配">
+              <div class="budget-heading"><span>数据预算</span><p><strong id="spent-value">0</strong><span class="budget-total"> / <span id="budget-value">—</span> USDC</span></p></div>
+              <div class="budget-track" id="budget-track" role="img" aria-label="尚未开始任务"><span class="budget-spent" id="budget-spent"></span><span class="budget-reserved" id="budget-reserved"></span></div>
+              <div class="budget-legend"><span><i class="spent-key"></i>支出 <b id="confirmed-value">0</b></span><span><i class="reserved-key"></i>预留 <b id="reserved-value">0</b></span><span><i class="available-key"></i>可用 <b id="available-value">—</b></span></div>
+              <p id="budget-warning" class="inline-warning" hidden></p>
+            </section>
+            <div class="task-actions" hidden><button id="revoke-task" class="button danger small" title="停止撤销后的新请求准入；已经获准或已提交的付款仍可能完成" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>停止新请求</button><button id="reconcile-task" class="button secondary small" title="比较任务记录、付款回执与可用的商户或链上证据" disabled>核对账本</button><button id="recover-task" class="button secondary small" title="仅恢复已有未知请求，复用原授权，不生成新签名或新增预算预留" hidden disabled>恢复原请求</button><button id="verify-chain" class="button secondary small" title="通过 RPC 只读核对已有交易，不发送付款" hidden disabled>核验链上交易</button><a id="export-task" class="button text-button small disabled" aria-disabled="true" tabindex="-1">导出记录<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></a></div>
+            <div id="task-notice" class="task-notice" role="status" hidden></div>
+            <section id="chain-evidence" class="chain-evidence" aria-label="独立链上核验结果" aria-live="polite" hidden></section>
+            <div class="tabs" role="tablist" aria-label="任务观察视图"><button class="tab active" role="tab" aria-selected="true" data-tab="events" id="tab-events" aria-controls="tab-content">事件时间线 <span id="event-count">0</span></button><button class="tab" role="tab" aria-selected="false" tabindex="-1" data-tab="requests" id="tab-requests" aria-controls="tab-content">数据请求 <span id="request-count">0</span></button><button class="tab" role="tab" aria-selected="false" tabindex="-1" data-tab="payments" id="tab-payments" aria-controls="tab-content">付款流水 <span id="payment-count">0</span></button></div>
+            <div id="tab-content" class="tab-content" role="tabpanel" aria-labelledby="tab-events"></div>
+            <section id="task-result" class="task-result" hidden></section>
+            <div class="observer-footnote" hidden><span id="observer-footnote"></span></div>
+          </section>
+        </div>
+        <section id="metrics-section" class="metrics-section" aria-labelledby="metrics-title" hidden><div class="section-heading"><h2 id="metrics-title">检查结果</h2></div><div id="task-metrics" class="metrics-table"></div></section>
+      </section>
+
+      <section id="view-compare" class="view" hidden>
+        <div class="page-heading"><div><h1>同一个任务，三种支付策略</h1><p>保持数据、预算和故障场景一致，比较策略带来的实际差异。</p></div></div>
+        <section class="comparison-setup panel"><form id="comparison-form"><div><label for="compare-scenario">对照场景</label><select id="compare-scenario"><option value="lost_response">响应丢失后的重试</option><option value="normal">正常执行</option><option value="duplicate">重复提交相同请求</option><option value="concurrent">并发请求与预算竞争</option><option value="revoke_pending">付款途中撤销任务</option></select></div><div><label for="compare-budget">统一预算 / USDC</label><input id="compare-budget" type="text" inputmode="decimal" value="0.005" pattern="[0-9]+(\.[0-9]{1,6})?" required></div><button type="submit" class="button primary" id="run-comparison" disabled>运行三组对照<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></form><p class="field-hint">对照实验固定使用 BTC / ETH / SOL、确定性脚本与本地模拟结算。结果来自本次运行，不代表测试网性能。</p><p id="compare-error" class="form-error" role="alert" hidden></p></section>
+        <div class="comparison-title-row"><h2>实验结果</h2><label class="history-select-label" for="comparison-history">历史记录<select id="comparison-history"><option value="">暂无已完成实验</option></select></label></div>
+        <div id="comparison-result" class="panel comparison-result"></div>
+        <section class="strategy-notes"><h2>三组策略分别控制什么？</h2><div class="strategy-note-row"><div><span class="strategy-marker baseline"></span><h3>逐次付款基线</h3><p>每次调用独立付款；应用层没有任务总预算与逻辑请求去重。</p></div><div><span class="strategy-marker idempotent"></span><h3>仅请求幂等</h3><p>同一逻辑请求复用结果，观察解决重复支付后仍存在的预算问题。</p></div><div><span class="strategy-marker controlled"></span><h3>完整控制器</h3><p>加入原子预算预留、任务级撤销和对账；不承诺追回已提交付款。</p></div></div></section>
+      </section>
+
+      <section id="view-connections" class="view" hidden>
+        <div class="page-heading"><div><h1>从本地演示，到真实调用</h1><p>先验证控制逻辑，再接入真实模型与测试网。每次实验都会保留自己的运行方式。</p></div><button id="refresh-config" class="button secondary small">刷新配置状态</button></div>
+        <section class="connections-section panel"><h2>当前可用能力</h2><div id="connection-status"></div></section>
+        <section class="connections-section panel x402-preflight" aria-labelledby="preflight-title"><div class="section-heading"><h2 id="preflight-title">测试网付款准备</h2><button id="preflight-x402" class="button secondary small" disabled>检查连接与余额</button></div><p class="field-hint">检查 facilitator、RPC 与测试 USDC 余额，以及商户的 HTTP 402 报价。此操作不签名、不付款。</p><div id="preflight-status" aria-live="polite"></div><p id="preflight-error" class="form-error" role="alert" hidden></p></section>
+        <div class="connection-explanation"><section><h2>本地演示已经能验证什么</h2><ul><li>同一任务下的预算预留与支出记录。</li><li>响应丢失、重复提交、并发和撤销场景。</li><li>从独立模拟商户账本计算付款与对账指标。</li><li>用相同输入比较三种控制策略。</li></ul><p>这里的结算是应用程序里的可重复实验，不包含区块链确认延迟、重组或生产网络性能。</p></section><section><h2>执行 x402 测试网任务</h2><ol><li>检查上方连接与余额，为付款地址领取 Base Sepolia 测试 USDC。</li><li>在任务设置的「执行方式」选择 Base Sepolia。系统固定使用完整控制器，预算只覆盖数据费。</li><li>百炼使用正常场景；确定性脚本可运行全部六个场景。响应丢失与超时发生在实际 HTTP 结算响应返回之后。</li><li>任务结束后核验链上交易。仍未知的请求可复用原签名恢复，无法确认时继续保留预算。</li></ol><p>配置存在不等于连接成功，收到付款回执也不等于独立链上核验通过。链上付款使用测试资产，市场数据仍为固定合成快照。</p></section></div>
+        <section class="scope-note"><h2>撤销的边界</h2><p>本版撤销在应用控制器生效，阻止新的付款准入。已经获准或已提交的付款仍可能完成，随后会记录为撤销后的到账；这与撤销之后又接受新的付款是两个不同指标。</p></section>
+      </section>
+      <footer class="page-footer"><span>AgentPay Lab</span><span>可重复的实验 · 可追溯的支付</span><a href="#connections">数据与运行方式说明</a></footer>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
