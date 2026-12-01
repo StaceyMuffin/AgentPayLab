@@ -29,6 +29,9 @@
 | `test.log` | 最近一次完整测试输出（99/99） | `npm run test:log` |
 | `real-run-codes-prototype.md` | 合并前 Codes 原型的 6 笔真实链上运行 | 历史证据，归档自原 `Codes-original` |
 | `real-x402-codes-prototype.md` | 合并前 Codes 原型的 x402 说明 | 历史证据，归档自原 `Codes-original` |
+| `qwen-wallet-integration-2026-12-01/` | 真实百炼 `qwen-plus` + x402 钱包接入验收（1 笔 0.001 测试 USDC、RPC 核验、145/145 测试日志与源码哈希） | 2026-12-01 真链单笔验收（L）+ 自动测试（T）；普通 USDC 转账未做真链成功验收 |
+| `s-series-2026-12-01/` | S1–S10（含压力与交付故障）× 3 策略共 30 个任务的模拟对照报告与原始 CSV/JSON | 2026-12-01 本地模拟对照（S），基于 `6f2196e` |
+| `s-series-rerun-2026-12-01-205731/` | S1–S10 × 3 策略模拟对照 20:57 复跑原始 CSV/JSON | 2026-12-01 本地模拟复跑（S），结果与首轮一致 |
 
 ## 尚未生成的记录
 

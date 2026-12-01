@@ -1,5 +1,29 @@
 # 开发日志（DEVLOG）
 
+## 2026-12-01 — Qwen 钱包 Agent 接入、S 系列模拟实验与 GitHub 同步（v0.5.0）
+
+- 升级 `package.json` 至 `0.5.0`，新增 `npm run agent:check`（`scripts/agent-acceptance.js`）。
+- 新增独立受控 Agent 运行时与钱包服务：
+  - `server/agent-runtime.js`：多轮对话与工具调用循环，区分只读查询与显式付款授权、按轮同步最新受信预算、中断后保留 unknown 付款且不自动重放、脱敏公开消息/事件中的凭据与签名材料。
+  - `server/payment-service.js`：账单创建、x402 付款执行、原授权恢复与普通 USDC 转账工具（按稳定 operation ID 与预算约束控制）。
+  - `server/agent-http.js` 与前端 `public/agent.js`、`public/agent.css`：会话管理、预算配置、消息幂等 ID 与 Web 交互界面；更新 `server/index.js`、`server/live-merchant.js`、`server/chain.js`、`server/delivery-receipt.js`、`scripts/start-lab.js`、`public/index.html`、`public/app.js` 与 `README.md`。
+  - 新增工具使用说明 `AGENT_TOOLS.md`。
+- 新增 3 组自动化测试（`test/agent-runtime.test.js`、`test/agent-http.test.js`、`test/payment-service.test.js`），完整自动测试扩展至 **145/145 通过**（原始日志归档于 `reports/qwen-wallet-integration-2026-12-01/tests.log`）。
+- 真链验收与模拟对照证据归档：
+  - **真链（L）**：`reports/qwen-wallet-integration-2026-12-01/` 记录真实百炼 `qwen-plus` 通过工具完成 1 笔 Base Sepolia 测试 USDC x402 支付（0.001 USDC，`deliveryConfirmed=true`，独立 RPC 核验 `verified=true`，交易 `0x5e763153…29fd`）。
+  - **模拟（S）**：`reports/s-series-2026-12-01/` 与复跑 `reports/s-series-rerun-2026-12-01-205731/` 记录 10 个本地模拟场景（S1–S10）× 3 策略共 30 个任务对照：逐次付款重复 7 笔（+0.007 USDC），仅请求幂等重复 0 但并发超支 0.001 且撤销后准入 2 次，完整控制器重复/超支/撤销后新准入均为 0；S8/S9 交付异常触发争议并如实记账。
+- **边界与尚未完成项（不得超额宣称）**：
+  - 付款钱包测试 ETH 为 0，普通 USDC 转账工具仅通过测试夹具验证，**尚未完成链上成功验收**。
+  - S1–S10 属于本地模拟对照，不替代真链故障证据；24 根小时线真链验收与历史未决授权复核仍待完成。
+- **仓库维护同步**：在 `StaceyMuffin/AgentPayLab` `main` 分支（基于 `6f2196e`）同步上述 29 个代码、测试、文档与报告文件（提交 `4222e89`），未覆盖或上传本机 `.env` 及运行时 `data/*.sqlite*`。
+
+## 2026-12-01 — x402 待确认付款终态对账、双证据交付与费用分账（提交 `6f2196e`）
+
+- 合并费用分账模块（`server/fees.js`、`test/fees.test.js`）：数据 API 费用沿用原任务预算，模型用量与网络费单独记录，未测量项保持显式标记。
+- 实现待确认付款自动终态判定（`server/engine.js`、`server/chain.js`、`server/adapters.js`）：基于最终确认区块与原支付授权对账，确认迟到结算后转支出，确认过期未使用后释放预留并恢复等待队列，证据不足继续 fail-closed。
+- 新增双证据交付核验（`server/delivery-receipt.js`、`DELIVERY_RECEIPT.md`）：要求返回数据与受信商户签名收据绑定通过才确认交付，否则记录交付争议并在前端「请求审计」展示。
+- 新增本地压力故障场景（`server/stress.js`：网络断开、不完整数据、无效收据、异常并发重试）与回归测试；该提交未新增真链付款证据。
+
 ## 2026-11-16 — README 增加接手者与 Agent 交接摘要
 
 - 在 README 首屏加入一段完整交接说明，集中概括当前进展、已实现能力、99 项测试、真链验收结果和仍未完成项。
