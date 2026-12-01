@@ -8,7 +8,9 @@
   <title>AgentPay Lab · 支付可靠性实验台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/agent.css">
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/agent.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -20,6 +22,7 @@
       </a>
       <p class="brand-description">让 Agent 的支付可验证</p>
       <nav class="main-nav">
+        <a href="#agent" class="nav-item" data-view="agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4Z"/><path d="M8 8h8M8 12h5"/></svg><span>Agent 对话</span></a>
         <a href="#workspace" class="nav-item active" data-view="workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M8 10h13"/></svg><span>实验工作台</span></a>
         <a href="#compare" class="nav-item" data-view="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h17M7 16V9M13 16V4M19 16v-5"/></svg><span>对照实验</span></a>
         <a href="#connections" class="nav-item" data-view="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6M8 17l-2 2a4.2 4.2 0 0 1-6-6l4-4a4.2 4.2 0 0 1 6 0m4-2 2-2a4.2 4.2 0 0 1 6 6l-4 4a4.2 4.2 0 0 1-6 0" transform="translate(1 0) scale(.95)"/></svg><span>接入说明</span></a>
@@ -37,6 +40,25 @@
     <main id="main" tabindex="-1">
       <header class="topbar"><span id="breadcrumb">项目 / 实验工作台</span><button id="mobile-history-toggle" class="mobile-history-toggle" aria-expanded="false" aria-controls="task-history">最近任务</button><span class="environment-pill" id="environment-pill"><span class="dot"></span><span id="environment-label">模拟结算 · 合成快照</span></span></header>
       <div id="global-error" class="global-error" role="alert" hidden></div>
+
+      <section id="view-agent" class="view" hidden>
+        <div class="page-heading"><div><h1>与 Agent 一起管理收支</h1><p id="agent-connection">正在读取 Qwen 与测试钱包配置…</p></div><button id="agent-new" class="button secondary">新对话</button></div>
+        <div class="agent-layout">
+          <section class="panel agent-conversation" aria-label="Agent 对话与工具记录">
+            <div class="agent-toolbar"><label for="agent-session-select">对话记录</label><select id="agent-session-select"><option value="">新对话</option></select><span id="agent-status" role="status">尚未开始</span></div>
+            <div id="agent-messages" class="agent-messages" role="log" aria-label="消息记录"><div class="agent-welcome"><h2>从查询钱包开始</h2><p>Qwen 会按你的要求调用工具。创建收款单不会扣款；明确要求付款后，Agent 才会在会话预算内执行。</p></div></div>
+            <div class="agent-suggestions"><button type="button" class="button secondary small" data-agent-prompt="查询付款钱包、收款钱包的余额，以及当前会话预算。不要付款。">查询钱包与预算</button><button type="button" class="button secondary small" data-agent-prompt="创建一张 0.001 USDC 的测试收款单，标题为课堂演示。只创建，不付款。">创建测试收款单</button></div>
+            <form id="agent-message-form" class="agent-composer"><label for="agent-message">给 Agent 的任务</label><textarea id="agent-message" rows="3" maxlength="8000" placeholder="例如：支付刚才的收款单，核验交易，再查询收款记录。" required></textarea><p id="agent-error" class="form-error" role="alert" hidden></p><div class="agent-actions"><span>Base Sepolia · 仅使用测试资产</span><button type="button" id="agent-stop" class="button secondary" disabled>停止本轮</button><button id="agent-send" class="button primary" disabled>发送</button></div></form>
+          </section>
+          <aside class="agent-side" aria-label="会话预算与钱包">
+            <section class="panel agent-budget"><h2>会话支付预算</h2><form id="agent-budget-form"><label for="agent-budget">上限（测试 USDC）</label><div class="agent-budget-input"><input id="agent-budget" type="text" inputmode="decimal" value="0.1" required><button class="button secondary small">保存</button></div></form><dl id="agent-budget-values"><div><dt>已花费</dt><dd>0</dd></div><div><dt>预留</dt><dd>0</dd></div><div><dt>可用</dt><dd>0.1</dd></div></dl><p class="field-hint">预算不是钱包余额，不包含模型 API 费用和 ETH gas。修改预算不会充值。</p></section>
+            <section class="panel agent-wallets"><div class="section-heading"><h2>测试钱包</h2><button id="agent-refresh-wallets" class="button text-button">刷新余额</button></div><div id="agent-wallets">进入页面后读取链上余额。</div></section>
+            <section class="agent-tool-guide"><h2>可以让 Agent 做什么</h2><p>查询余额与预算、创建和查询收款单、通过 x402 付款、查询支出、恢复原付款、独立核验交易。</p><p>普通 USDC 转账需明确提供收款地址，并为付款钱包准备测试 ETH。</p><a href="#workspace">进入固定数据任务实验 →</a></section>
+          </aside>
+        </div>
+        <section class="panel agent-ledger"><div class="section-heading"><div><h2>本应用收支记录</h2><p class="field-hint">收款单与付款记录分列。收到回执、交付确认和链上核验是不同状态。</p></div><button id="agent-refresh-ledger" class="button secondary small">刷新记录</button></div><div class="agent-ledger-grid"><div><h3>付款记录</h3><div id="agent-payments">暂无付款。</div></div><div><h3>收款单</h3><div id="agent-invoices">暂无收款单。</div></div></section>
+        <details class="panel agent-audit"><summary>工具调用与执行审计</summary><div id="agent-events">执行任务后可查看每一步的工具调用及结果。</div></details>
+      </section>
 
       <section id="view-workspace" class="view">
         <div class="page-heading"><div><h1>Agent 支付实验台</h1><p>观察故障下的付款与交付。</p></div><button class="button secondary small" id="new-task"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新任务</button></div>

@@ -7,6 +7,9 @@ import { getAdapterStatus, runOpenAIAgent, runBailianAgent, purchaseLiveData, lo
 import { checkTestnet, publicWallet, probeAuthorization, reconcileFinalizedAuthorization, verifyTestnetPayment } from './chain.js';
 import { WORKLOADS, resolveWorkload } from './workloads.js';
 import { isStressScenario, STRESS_SCENARIOS } from './stress.js';
+import { createPaymentService } from './payment-service.js';
+import { createAgentRuntime } from './agent-runtime.js';
+import { createAgentRouter } from './agent-http.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const unknownPaymentCount = task => task.metrics?.unknownPayments
@@ -71,7 +74,7 @@ export function validateTask(input, { comparison = false, adapters = getAdapterS
     strategy, scenario, agentMode, settlementMode, faultRate, faultSeed };
 }
 
-export function createApp({ engine, adapterStatus = getAdapterStatus, preflight = checkTestnet, verifyPayment = verifyTestnetPayment, walletInfo = publicWallet, evidenceDir = path.join(ROOT,'data/chain-evidence') } = {}) {
+export function createApp({ engine, agentRuntime, payments, adapterStatus = getAdapterStatus, preflight = checkTestnet, verifyPayment = verifyTestnetPayment, walletInfo = publicWallet, evidenceDir = path.join(ROOT,'data/chain-evidence') } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -87,7 +90,8 @@ export function createApp({ engine, adapterStatus = getAdapterStatus, preflight 
     next();
   });
   app.use(express.json({ limit: '32kb' }));
-  app.get('/api/config', (_req,res) => res.json({ name: 'AgentPay Lab', version: '0.4.0', priceMicros:1000, hourPriceMicros:10000, defaultBudgetMicros:5000, defaultDailyCapMicros:100000000, assets:['BTC','ETH','SOL'], workloads:WORKLOADS, scenarios:SCENARIOS, strategies:STRATEGIES, adapters:adapterStatus(), dataSource:'synthetic', liveScope:'controlled-all-scenarios', mandateDomain:{name:'AgentPay Lab',version:'1',chainId:84532}, signedMandateRequiredForLive:true, wallet:walletInfo() }));
+  app.use('/api/agent', createAgentRouter({runtime:agentRuntime,payments,adapterStatus}));
+  app.get('/api/config', (_req,res) => res.json({ name: 'AgentPay Lab', version: '0.5.0', priceMicros:1000, hourPriceMicros:10000, defaultBudgetMicros:5000, defaultDailyCapMicros:100000000, assets:['BTC','ETH','SOL'], workloads:WORKLOADS, scenarios:SCENARIOS, strategies:STRATEGIES, adapters:adapterStatus(), dataSource:'synthetic', liveScope:'controlled-all-scenarios', mandateDomain:{name:'AgentPay Lab',version:'1',chainId:84532}, signedMandateRequiredForLive:true, wallet:walletInfo() }));
   let preflightRunning;
   app.get('/api/x402/preflight', async (_req,res,next) => {
     try { preflightRunning ||= preflight().finally(() => { preflightRunning = null; }); res.json(await preflightRunning); }
@@ -227,14 +231,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     authorization: lookupAuthorization(input), transactionHint:input.transactionHint,
   }) : undefined;
   const engine = createEngine({dbPath:process.env.DATABASE_PATH || path.join(ROOT,'data/lab.sqlite'),stepDelayMs:Number(process.env.STEP_DELAY_MS || 450),agentRunner,livePurchase:status.x402.configured ? purchaseLiveData : undefined,liveProbe,liveFinalityProbe});
-  const app = createApp({engine});
+  const payments = createPaymentService({dbPath:path.join(ROOT,'data/agent-payments.sqlite'),reconcileIntervalMs:15000});
+  const agentRuntime = createAgentRuntime({payments,dbPath:path.join(ROOT,'data/agent-conversations.sqlite')});
+  const app = createApp({engine,agentRuntime,payments});
   const port = Number(process.env.PORT || 4317);
-  const server = app.listen(port,'127.0.0.1',() => console.log(`AgentPay Lab\nLocal: http://127.0.0.1:${port}\n结算: 默认模拟；数据: 合成市场快照\n`));
+  const server = app.listen(port,'127.0.0.1',() => console.log(`AgentPay Lab\nLocal: http://127.0.0.1:${port}\nAgent: /#agent（Qwen + Base Sepolia）\n实验: /#workspace（保留独立的模拟与测试网设置）\n`));
   let closing = false;
   const shutdown = () => {
     if (closing) return; closing = true;
-    server.close(() => { engine.close(); process.exit(0); });
-    setTimeout(() => { engine.close(); process.exit(0); }, 3000).unref();
+    server.close(async () => { await agentRuntime.close(); await payments.close(); engine.close(); process.exit(0); });
+    setTimeout(() => process.exit(0), 60000).unref();
   };
   process.on('SIGINT',shutdown); process.on('SIGTERM',shutdown);
 }

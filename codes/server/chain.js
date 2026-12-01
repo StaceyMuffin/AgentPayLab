@@ -64,8 +64,8 @@ export async function checkTestnet({ env = process.env, client, fetchImpl = fetc
   return { checkedAt:new Date().toISOString(), wallet, checks, ready:Boolean(env.X402_ENABLED === 'true' && wallet && Object.values(checks).every(c=>c.ok) && checks.chain?.funded), sendsPayment:false, faucet:'https://faucet.circle.com/' };
 }
 
-export async function verifyTestnetPayment({ transactionHash, payer, payTo, amountMicros = PRICE_MICROS, nonce, finalizedThrough, client, env = process.env }) {
-  if (!/^0x[0-9a-fA-F]{64}$/.test(transactionHash || '') || ![payer,payTo].every(v => /^0x[0-9a-fA-F]{40}$/.test(v || '')) || !Number.isSafeInteger(amountMicros) || ![PRICE_MICROS, HOUR_PRICE_MICROS].includes(amountMicros)) throw new Error('链上核验参数无效。');
+export async function verifyTestnetPayment({ transactionHash, payer, payTo, amountMicros = PRICE_MICROS, nonce, finalizedThrough, client, env = process.env, allowVariableAmount = false }) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(transactionHash || '') || ![payer,payTo].every(v => /^0x[0-9a-fA-F]{40}$/.test(v || '')) || !Number.isSafeInteger(amountMicros) || !(allowVariableAmount ? amountMicros>0 && amountMicros<=100000000 : [PRICE_MICROS, HOUR_PRICE_MICROS].includes(amountMicros))) throw new Error('链上核验参数无效。');
   const rpc = client || chainClient(env);
   if (await rpc.getChainId() !== 84532) throw new Error('RPC 网络不是 Base Sepolia。');
   const receipt = await rpc.getTransactionReceipt({ hash:transactionHash });
@@ -127,10 +127,10 @@ export async function findAuthorizationTransaction({ payer, nonce, client, env =
 }
 
 /** Final reconciliation uses only the binding extracted from the saved signature. */
-export async function reconcileFinalizedAuthorization({ authorization, transactionHint, client, env = process.env }) {
+export async function reconcileFinalizedAuthorization({ authorization, transactionHint, client, env = process.env, allowVariableAmount = false }) {
   const { payer, payTo, nonce, amountMicros, validBefore, paymentId } = authorization;
   if (![payer, payTo].every(value => /^0x[0-9a-f]{40}$/i.test(value ?? ''))
-    || !/^0x[0-9a-f]{64}$/i.test(nonce ?? '') || ![PRICE_MICROS,HOUR_PRICE_MICROS].includes(amountMicros)
+    || !/^0x[0-9a-f]{64}$/i.test(nonce ?? '') || !Number.isSafeInteger(amountMicros) || !(allowVariableAmount ? amountMicros>0 && amountMicros<=100000000 : [PRICE_MICROS,HOUR_PRICE_MICROS].includes(amountMicros))
     || !Number.isSafeInteger(validBefore) || validBefore <= 0) return { outcome: 'unknown', reason: 'missing_original_binding' };
   const rpc = client || chainClient(env);
   if (await rpc.getChainId() !== 84532) throw new Error('RPC 网络不是 Base Sepolia。');
@@ -146,7 +146,7 @@ export async function reconcileFinalizedAuthorization({ authorization, transacti
     outcome = { outcome: 'expired_unpaid' };
   } else if (used === true) {
     let verified;
-    const check = hash => verifyTestnetPayment({ transactionHash:hash, payer, payTo, amountMicros, nonce, finalizedThrough:block.number, client:rpc });
+    const check = hash => verifyTestnetPayment({ transactionHash:hash, payer, payTo, amountMicros, nonce, finalizedThrough:block.number, client:rpc, allowVariableAmount });
     if (/^0x[0-9a-f]{64}$/i.test(transactionHint ?? '')) {
       try { verified = await check(transactionHint); } catch { /* search independently */ }
     }

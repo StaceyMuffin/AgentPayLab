@@ -1,7 +1,7 @@
 {
   "_中文说明": "这是 AgentPay Lab 的 npm 项目配置，定义运行命令、Node.js 版本和依赖；它不是实验结果或授权文件。",
   "name": "agentpay-lab",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "MSBD5017 agent payment reliability experiment console (5017 base + Codes capabilities)",
@@ -14,6 +14,7 @@
     "benchmark": "node scripts/benchmark.js",
     "benchmark:hours": "node scripts/benchmark.js --workload hours",
     "merchant": "node --env-file-if-exists=.env server/live-merchant.js",
+    "agent:check": "node scripts/agent-acceptance.js",
     "live:check": "node --env-file-if-exists=.env scripts/live-smoke.js",
     "live:acceptance": "node --env-file-if-exists=.env scripts/live-acceptance.js",
     "scan:transfers": "node --env-file-if-exists=.env scripts/scan-transfers.js",

@@ -1,0 +1,12 @@
+{
+  "server/agent-runtime.js": "01ff2c9588c95679c99401dcd954e979a8a8e04c845e03c1a6faf3a18c59e9fb",
+  "server/payment-service.js": "3170f08a734ca1cd65d3be9ca2e60e1a45c20137dcc47acbaf8217bda849de7e",
+  "server/live-merchant.js": "65fc3f07ef25d377d6ebef214997d40cf16c61b33e026ab1159f67dea1e659a2",
+  "server/chain.js": "29054a3bdaf41050d32c197f11abe1d6c3e9202b5a945d69e2c1e6a5d4519a0d",
+  "server/delivery-receipt.js": "c493e3fbaea7c887b2525ff1cabfc27e2332351b00bda516306fa924b36005b4",
+  "server/index.js": "241e0057cc78c4733b19a3e56aac7dc65930042063770b0ae71088d7d30e4b44",
+  "public/agent.js": "5205f299493f0cbc98014fccf6d48ab8af3099b1b32f09c6263884c8433f114a",
+  "public/agent.css": "3ae1dfe531a0f8b3fb7a0a66dd952d31087e3944e448ab9feab142c77349244a",
+  "public/app.js": "d7d51e67dbb2578481ad1c0a0d1fbfb462f8961cae653f1f251623a46e5d6496",
+  "public/index.html": "3a68367315de24022402bb2cfaaac64d0e8b1f90bb8debaa0c8d1991272fc605"
+}

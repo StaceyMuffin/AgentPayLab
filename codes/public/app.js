@@ -82,12 +82,18 @@ function toast(message) {
   toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 4500);
 }
 function updateView() {
-  const requested = location.hash.slice(1) || 'workspace';
-  state.view = ['workspace', 'compare', 'connections'].includes(requested) ? requested : 'workspace';
+  const requested = location.hash.slice(1) || 'agent';
+  state.view = ['agent', 'workspace', 'compare', 'connections'].includes(requested) ? requested : 'workspace';
   $$('.view').forEach((node) => { node.hidden = node.id !== `view-${state.view}`; });
   $$('.nav-item').forEach((node) => { const active = node.dataset.view === state.view; node.classList.toggle('active', active); active ? node.setAttribute('aria-current', 'page') : node.removeAttribute('aria-current'); });
-  $('#breadcrumb').textContent = `项目 / ${{ workspace: '实验工作台', compare: '对照实验', connections: '接入说明' }[state.view]}`;
-  document.title = `${{ workspace: '实验工作台', compare: '对照实验', connections: '接入说明' }[state.view]} · AgentPay Lab`;
+  $('#breadcrumb').textContent = `项目 / ${{ agent: 'Agent 对话', workspace: '实验工作台', compare: '对照实验', connections: '接入说明' }[state.view]}`;
+  if (state.view === 'agent') $('#environment-label').textContent = 'Qwen · Base Sepolia 测试资产';
+  else {
+    const live = state.task ? state.task.settlementMode === 'base-sepolia' : $('#settlement-mode').value === 'base-sepolia';
+    const workload = state.task?.workload || currentWorkload();
+    $('#environment-label').textContent = `${live ? 'Base Sepolia' : '模拟结算'} · ${workload === 'hours' ? '冻结 Binance 快照' : '合成快照'}`;
+  }
+  document.title = `${{ agent: 'Agent 对话', workspace: '实验工作台', compare: '对照实验', connections: '接入说明' }[state.view]} · AgentPay Lab`;
 }
 function updateFormHints() {
   const workload = currentWorkload();
@@ -136,7 +142,7 @@ function renderExperimentPreview() {
     `<span class="preview-budget">${money(budget)} USDC</span>`,
   ].join('');
   const source = workload === 'hours' ? '冻结 Binance 快照' : '合成快照';
-  $('#environment-label').textContent = `${live ? 'Base Sepolia' : '模拟结算'} · ${source}`;
+  if (state.view !== 'agent') $('#environment-label').textContent = `${live ? 'Base Sepolia' : '模拟结算'} · ${source}`;
 }
 
 function renderPipeline(task) {
@@ -426,7 +432,7 @@ function renderTask() {
   const source = task?.workload === 'hours' ? '冻结 Binance 快照' : '合成快照';
   $('#observer-footnote').textContent = task?.settlementMode === 'base-sepolia' ? `付款记录来自 x402 回执；独立链上证据另行核验。数据源：${source}。` : `本地模拟商户账本 · 不产生链上交易 · 数据源：${source}`;
   $('.task-actions').hidden = !task;
-  $('#environment-label').textContent = task ? `${task.settlementMode === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${source}` : `${$('#settlement-mode')?.value === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${currentWorkload() === 'hours' ? '冻结 Binance 快照' : '合成快照'}`;
+  if (state.view !== 'agent') $('#environment-label').textContent = task ? `${task.settlementMode === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${source}` : `${$('#settlement-mode')?.value === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${currentWorkload() === 'hours' ? '冻结 Binance 快照' : '合成快照'}`;
   updateButtons();
   renderPipeline(task);
   renderTab();

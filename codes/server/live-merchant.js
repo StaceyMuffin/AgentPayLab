@@ -1,6 +1,5 @@
-import 'dotenv/config';
 import express from 'express';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, chmodSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -18,6 +17,7 @@ import { probeAuthorization, verifyTestnetPayment } from './chain.js';
 import { DELIVERY_SCHEMA, signDelivery } from './delivery-receipt.js';
 
 const now = () => new Date().toISOString();
+const invoicePath = path => /^\/invoices\/([a-z0-9-]+)\/pay$/.exec(path)?.[1] || null;
 
 function ensureColumn(db, table, column, ddl) {
   const exists = db.prepare(`PRAGMA table_info(${table})`).all().some(item => item.name === column);
@@ -49,6 +49,24 @@ export async function createLiveMerchantApp({
   ensureColumn(db, 'settlements', 'nonce', 'TEXT');
   ensureColumn(db, 'settlements', 'amount_micros', 'INTEGER');
   ensureColumn(db, 'settlements', 'resource_url', 'TEXT');
+  db.exec('CREATE TABLE IF NOT EXISTS agent_invoices (id TEXT PRIMARY KEY, document TEXT NOT NULL, payment_id TEXT UNIQUE)');
+  const readInvoice = id => {
+    const row = id && db.prepare('SELECT document FROM agent_invoices WHERE id=?').get(id);
+    return row ? JSON.parse(row.document) : null;
+  };
+  const saveInvoice = invoice => db.prepare('UPDATE agent_invoices SET document=?,payment_id=? WHERE id=?').run(JSON.stringify(invoice), invoice.paymentId || null, invoice.id);
+  const invoiceBody = invoice => ({ invoiceId: invoice.id, settlementMode: 'base-sepolia', data: {
+    type: 'test-payment-receipt', invoiceId: invoice.id, title: invoice.title,
+    description: invoice.description, amountMicros: invoice.amountMicros,
+    message: '本地测试账单交付凭证，不代表外部商品或市场服务。',
+  } });
+  const markInvoicePaid = (row, result) => {
+    const invoice = readInvoice(invoicePath(row.path));
+    if (!invoice) return;
+    if (invoice.paymentId !== row.payment_id) throw new Error('账单付款绑定缺失。');
+    Object.assign(invoice, { status:'paid', paidAt:now(), transactionHash:result.transaction, payer:row.payer });
+    saveInvoice(invoice);
+  };
   if (dbPath !== ':memory:') chmodSync(dbPath, 0o600);
   const assets = ['BTC', 'ETH', 'SOL'];
   const unitByPath = new Map(assets.map(asset => [`/market-data/${asset}`, { id: asset, asset, hour: null }]));
@@ -62,6 +80,18 @@ export async function createLiveMerchantApp({
     extensions: { [PAYMENT_IDENTIFIER]: declarePaymentIdentifierExtension(true),
       ...(receiptSigner ? { [DELIVERY_SCHEMA]: { info:{ signer:receiptSigner.address } } } : {}) },
   }]));
+  routes['GET /invoices/:invoiceId/pay'] = {
+    accepts: [{ scheme:'exact', network:LIVE_NETWORK, payTo, maxTimeoutSeconds:3600,
+      price: context => {
+        const invoice = readInvoice(invoicePath(context.adapter.getPath()));
+        if (!invoice) throw new Error('账单不存在。');
+        return { asset:TEST_USDC, amount:String(invoice.amountMicros), extra:{ name:'USDC', version:'2' } };
+      },
+    }],
+    description:'AgentPay local test invoice', mimeType:'application/json',
+    extensions:{ [PAYMENT_IDENTIFIER]:declarePaymentIdentifierExtension(true),
+      ...(receiptSigner ? { [DELIVERY_SCHEMA]:{ info:{ signer:receiptSigner.address } } } : {}) },
+  };
   const facilitator = facilitatorClient || new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL || 'https://x402.org/facilitator' });
   const byPayment = db.prepare('SELECT * FROM settlements WHERE payment_id=?');
   async function signedResponse(row, result) {
@@ -83,14 +113,22 @@ export async function createLiveMerchantApp({
     const id = extractPaymentIdentifier(paymentPayload);
     const url = new URL(paymentPayload.resource.url);
     const unit = unitByPath.get(url.pathname);
+    const invoice = readInvoice(invoicePath(url.pathname));
     const authorization = paymentPayload.payload?.authorization;
-    if (!id || !unit || !authorization?.from || !authorization?.nonce)
+    if (!id || (!unit && !invoice) || !authorization?.from || !authorization?.nonce)
       return { abort:true, reason:'invalid_payment_binding' };
-    const body = { data:getUnitSnapshot(unit), settlementMode:'base-sepolia' };
+    if (invoice && (invoice.status !== 'unpaid' || requirements.amount !== String(invoice.amountMicros)))
+      return { abort:true, reason:'invoice_already_claimed' };
+    const body = invoice ? invoiceBody(invoice) : { data:getUnitSnapshot(unit), settlementMode:'base-sepolia' };
+    db.exec('BEGIN IMMEDIATE');
+    try {
     const claimed = db.prepare("INSERT OR IGNORE INTO settlements(payment_id,fingerprint,path,state,body,payer,nonce,amount_micros,resource_url) VALUES(?,?,?,'pending',?,?,?,?,?)")
       .run(id, fingerprint(paymentPayload), url.pathname, JSON.stringify(body), authorization.from, authorization.nonce, Number(requirements.amount), url.href);
     // Claim after signature verification and before dispatching settlement.
-    if (!claimed.changes) return { abort:true, reason:'payment_already_processing' };
+    if (!claimed.changes) { db.exec('ROLLBACK'); return { abort:true, reason:'payment_already_processing' }; }
+    if (invoice) { Object.assign(invoice,{status:'pending',paymentId:id}); saveInvoice(invoice); }
+    db.exec('COMMIT');
+    } catch(error) { db.exec('ROLLBACK'); throw error; }
   });
   resource.onAfterSettle(async ({ paymentPayload, result }) => {
     const id = extractPaymentIdentifier(paymentPayload);
@@ -98,8 +136,13 @@ export async function createLiveMerchantApp({
       const row = byPayment.get(id);
       if (!row) throw new Error('付款记录缺失。');
       const body = await signedResponse(row, result);
+      db.exec('BEGIN IMMEDIATE');
+      try {
       const updated = db.prepare('UPDATE settlements SET state=?,receipt=?,settled_at=?,body=? WHERE payment_id=? AND fingerprint=?').run('settled', JSON.stringify(result), now(), JSON.stringify(body), id, fingerprint(paymentPayload));
       if (updated.changes !== 1) throw new Error('付款记录缺失。');
+      markInvoicePaid(row, result);
+      db.exec('COMMIT');
+      } catch(error) { db.exec('ROLLBACK'); throw error; }
     } catch (error) {
       // Settlement may already be final; never turn a storage error into permission to pay again.
       throw new AfterSettleAbortError('receipt_persistence_failed', error.message);
@@ -109,17 +152,47 @@ export async function createLiveMerchantApp({
   await httpServer.initialize();
   const app = express();
   app.disable('x-powered-by');
+  app.use((req,res,next) => {
+    if (!['127.0.0.1','localhost','[::1]'].includes(req.hostname)) return res.status(403).json({error:'仅允许本机商户访问。'});
+    if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
+      const origin = req.get('origin');
+      if (req.get('sec-fetch-site') === 'cross-site' || (origin && origin !== `${req.protocol}://${req.get('host')}`)) return res.status(403).json({error:'不允许跨站修改账单。'});
+    }
+    res.set('Cache-Control','no-store');
+    next();
+  });
+  app.use(express.json({limit:'16kb'}));
+  app.get('/agent/invoices', (_req,res) => res.json(db.prepare('SELECT document FROM agent_invoices ORDER BY rowid DESC').all().map(row=>JSON.parse(row.document))));
+  app.get('/agent/invoices/:id', (req,res) => {
+    const invoice = readInvoice(req.params.id);
+    return invoice ? res.json(invoice) : res.status(404).json({error:'账单不存在。'});
+  });
+  app.post('/agent/invoices', (req,res) => {
+    const {title,description='',amountMicros} = req.body || {};
+    if (typeof title !== 'string' || !title.trim() || title.length>120 || typeof description !== 'string' || description.length>2000 || !Number.isSafeInteger(amountMicros) || amountMicros<=0 || amountMicros>100000000)
+      return res.status(400).json({error:'账单标题、说明或金额无效。'});
+    const id = randomUUID();
+    const invoice = {id,title:title.trim(),description,amountMicros,payTo,network:LIVE_NETWORK,token:TEST_USDC,status:'unpaid',createdAt:now(),resourceUrl:`${req.protocol}://${req.get('host')}/invoices/${id}/pay`};
+    db.prepare('INSERT INTO agent_invoices(id,document) VALUES(?,?)').run(id,JSON.stringify(invoice));
+    res.status(201).json(invoice);
+  });
   app.get('/health', (_req, res) => res.json({ status: 'ready', mode: 'base-sepolia', network: LIVE_NETWORK, receiptSigner: receiptSigner?.address ?? null,
-    priceMicros: PRICE_MICROS, dataSource: 'synthetic', workloads: [
+    priceMicros: PRICE_MICROS, dataSource: 'synthetic', agentPayments:true, workloads: [
       { id: 'assets', priceMicros: PRICE_MICROS, units: assets },
       { id: 'hours', priceMicros: 10000, units: hours.length },
     ] }));
   app.use((req, res, next) => {
     const unit = unitByPath.get(req.path);
-    if (!unit || req.method !== 'GET') return next();
+    const invoiceId = invoicePath(req.path);
+    if ((!unit && !invoiceId) || req.method !== 'GET') return next();
+    const invoice = readInvoice(invoiceId);
+    if (invoiceId && !invoice) return res.status(404).json({error:'账单不存在。'});
     res.setHeader('Cache-Control', 'no-store');
     const header = req.get('PAYMENT-SIGNATURE');
-    if (!header) return next();
+    if (!header) {
+      if (invoice && invoice.status !== 'unpaid') return res.status(409).json({error:'账单已支付或待确认，请恢复原付款。'});
+      return next();
+    }
     let payload, id;
     try {
       if (header.length > 24_000) throw new Error();
@@ -130,6 +203,7 @@ export async function createLiveMerchantApp({
         || req.originalUrl !== req.path) throw new Error();
     } catch { return res.status(400).json({ error: '支付标识或资源绑定无效。' }); }
     const fp = fingerprint(payload);
+    if (invoice?.paymentId && invoice.paymentId !== id) return res.status(409).json({error:'账单已经绑定另一付款。'});
     const row = db.prepare('SELECT * FROM settlements WHERE payment_id=?').get(id);
     if (row) {
       if (row.fingerprint !== fp || row.path !== req.path) return res.status(409).json({ error: '相同付款标识携带了不同的授权或资源。' });
@@ -173,6 +247,7 @@ export async function createLiveMerchantApp({
           payTo,
           amountMicros,
           nonce: row.nonce,
+          allowVariableAmount: Boolean(invoicePath(row.path)),
         });
         if (!verified?.verified) {
           results.push({ paymentId: row.payment_id, status: 'verification_failed', transactionHash: evidence.transactionHash });
@@ -182,8 +257,13 @@ export async function createLiveMerchantApp({
           success: true, transaction: evidence.transactionHash, network: LIVE_NETWORK, payer: row.payer,
         };
         const body = await signedResponse(row, receipt);
+        db.exec('BEGIN IMMEDIATE');
+        try {
         db.prepare("UPDATE settlements SET state = 'settled', receipt = ?, body = ?, settled_at = ? WHERE payment_id = ? AND state = 'pending'")
           .run(JSON.stringify(receipt), JSON.stringify(body), now(), row.payment_id);
+        markInvoicePaid(row, receipt);
+        db.exec('COMMIT');
+        } catch(error) { db.exec('ROLLBACK'); throw error; }
         results.push({
           paymentId: row.payment_id, status: 'reconciled',
           transactionHash: evidence.transactionHash, verified: Boolean(verified?.verified),
@@ -205,6 +285,7 @@ export async function createLiveMerchantApp({
   });
 
   for (const [path, unit] of unitByPath) app.get(path, (_req, res) => res.json({ data: getUnitSnapshot(unit), settlementMode: 'base-sepolia' }));
+  app.get('/invoices/:id/pay', (req,res) => res.json(invoiceBody(readInvoice(req.params.id))));
   app.use((_req, res) => res.status(404).json({ error: '数据接口不存在。' }));
   app.use((_error, _req, res, _next) => res.status(503).json({ error: '数据服务暂不可用；已提交的付款需先对账。' }));
   return {
@@ -217,6 +298,7 @@ export async function createLiveMerchantApp({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
+    await import('dotenv/config');
     if (!process.env.X402_RECEIPT_PRIVATE_KEY && !process.env.X402_RECEIVER_PRIVATE_KEY) throw new Error('请配置独立的测试商户收据签名私钥。');
     const merchant = await createLiveMerchantApp();
     const port = Number(process.env.X402_MERCHANT_PORT || 4022);

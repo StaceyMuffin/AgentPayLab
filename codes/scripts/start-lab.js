@@ -28,7 +28,7 @@ if (getAdapterStatus().x402.configured) {
         const response = await fetch(new URL('/health',merchantUrl),{signal:AbortSignal.timeout(1000),redirect:'error'});
         const body = await response.json();
         const signer = process.env.X402_RECEIPT_SIGNER || process.env.X402_PAY_TO;
-        return response.ok && body.network === 'eip155:84532' && body.priceMicros === 1000
+        return response.ok && body.agentPayments === true && body.network === 'eip155:84532' && body.priceMicros === 1000
           && typeof body.receiptSigner === 'string' && body.receiptSigner.toLowerCase() === signer?.toLowerCase();
       } catch { return false; }
     };

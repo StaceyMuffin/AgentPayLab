@@ -50,10 +50,10 @@ export function validDeliveredData(data, unit, snapshotId) {
     && ['price','change24h','volume24h'].every(key => Number.isFinite(data[key]));
 }
 
-export async function checkDelivery({ body, settlement, binding, signer, unit, snapshotId }) {
+export async function checkDelivery({ body, settlement, binding, signer, unit, snapshotId, validateData }) {
   const merchantReceipt = settlement?.extensions?.[OFFER_RECEIPT]?.info?.receipt;
   const deliveryReceipt = settlement?.extensions?.[DELIVERY_SCHEMA]?.info?.receipt;
-  const dataValid = validDeliveredData(body?.data, unit, snapshotId);
+  const dataValid = validateData ? Boolean(validateData(body?.data)) : validDeliveredData(body?.data, unit, snapshotId);
   let receiptValid = false;
   try {
     if (merchantReceipt?.format === 'eip712') {
