@@ -2,6 +2,7 @@ import { createPublicClient, erc20Abi, getAddress, http, parseAbi, parseAbiItem,
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import { LIVE_NETWORK, TEST_USDC, PRICE_MICROS } from './adapters.js';
+import { measureNetworkFee } from './fees.js';
 
 export const HOUR_PRICE_MICROS = 10000;
 const authorizationAbi = parseAbi(['function authorizationState(address authorizer, bytes32 nonce) view returns (bool)']);
@@ -63,18 +64,28 @@ export async function checkTestnet({ env = process.env, client, fetchImpl = fetc
   return { checkedAt:new Date().toISOString(), wallet, checks, ready:Boolean(env.X402_ENABLED === 'true' && wallet && Object.values(checks).every(c=>c.ok) && checks.chain?.funded), sendsPayment:false, faucet:'https://faucet.circle.com/' };
 }
 
-export async function verifyTestnetPayment({ transactionHash, payer, payTo, amountMicros = PRICE_MICROS, client, env = process.env }) {
+export async function verifyTestnetPayment({ transactionHash, payer, payTo, amountMicros = PRICE_MICROS, nonce, finalizedThrough, client, env = process.env }) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(transactionHash || '') || ![payer,payTo].every(v => /^0x[0-9a-fA-F]{40}$/.test(v || '')) || !Number.isSafeInteger(amountMicros) || ![PRICE_MICROS, HOUR_PRICE_MICROS].includes(amountMicros)) throw new Error('链上核验参数无效。');
   const rpc = client || chainClient(env);
   if (await rpc.getChainId() !== 84532) throw new Error('RPC 网络不是 Base Sepolia。');
   const receipt = await rpc.getTransactionReceipt({ hash:transactionHash });
   if (receipt.status !== 'success' || receipt.transactionHash.toLowerCase() !== transactionHash.toLowerCase()) throw new Error('链上交易未成功。');
+  if (finalizedThrough !== undefined) {
+    if (typeof receipt.blockNumber !== 'bigint' || receipt.blockNumber > finalizedThrough) throw new Error('原付款交易尚未最终确认。');
+    const canonicalBlock = await rpc.getBlock({ blockNumber:receipt.blockNumber });
+    if (!receipt.blockHash || canonicalBlock?.hash !== receipt.blockHash) throw new Error('原付款交易所在区块与最终确认分支不符。');
+  }
+  if (nonce) {
+    const uses = parseEventLogs({ abi:[AUTHORIZATION_USED], logs:receipt.logs.filter(log => log.address.toLowerCase() === TEST_USDC.toLowerCase()), eventName:'AuthorizationUsed', strict:true });
+    if (uses.filter(log => log.args.authorizer.toLowerCase() === payer.toLowerCase() && log.args.nonce.toLowerCase() === nonce.toLowerCase()).length !== 1)
+      throw new Error('链上交易与原付款 nonce 不匹配。');
+  }
   const transfers = parseEventLogs({ abi:erc20Abi, logs:receipt.logs.filter(log => log.address.toLowerCase() === TEST_USDC.toLowerCase()), eventName:'Transfer', strict:true });
   const matching = transfers.filter(log => log.args.from.toLowerCase() === payer.toLowerCase() && log.args.to.toLowerCase() === payTo.toLowerCase() && log.args.value === BigInt(amountMicros));
   if (matching.length !== 1) throw new Error('未找到唯一匹配付款人、收款人、币种与金额的链上 Transfer。');
   const head = await rpc.getBlockNumber();
   if (head < receipt.blockNumber) throw new Error('RPC 区块高度尚未覆盖该交易。');
-  return { verified:true, evidence:'rpc_transfer_log', checkedAt:new Date().toISOString(), network:LIVE_NETWORK, chainId:84532, transactionHash, token:TEST_USDC, payer, payTo, amountMicros, blockNumber:receipt.blockNumber.toString(), confirmations:(head-receipt.blockNumber+1n).toString(), logIndex:matching[0].logIndex, explorerUrl:`https://sepolia.basescan.org/tx/${transactionHash}` };
+  return { verified:true, evidence:'rpc_transfer_log', checkedAt:new Date().toISOString(), network:LIVE_NETWORK, chainId:84532, transactionHash, token:TEST_USDC, payer, payTo, amountMicros, blockNumber:receipt.blockNumber.toString(), confirmations:(head-receipt.blockNumber+1n).toString(), logIndex:matching[0].logIndex, explorerUrl:`https://sepolia.basescan.org/tx/${transactionHash}`, networkFee:measureNetworkFee(receipt) };
 }
 
 /**
@@ -99,11 +110,11 @@ export async function probeAuthorization({ payer, nonce, client, env = process.e
  * The public Base Sepolia RPC caps eth_getLogs at 200 blocks, so scan backwards
  * in bounded chunks. Absence is reported as undefined, not as proof.
  */
-export async function findAuthorizationTransaction({ payer, nonce, client, env = process.env, chunks = 10 }) {
+export async function findAuthorizationTransaction({ payer, nonce, client, env = process.env, chunks = 10, throughBlock }) {
   const rpc = client || chainClient(env);
   if (await rpc.getChainId() !== 84532) throw new Error('RPC 网络不是 Base Sepolia。');
   const authorizer = getAddress(payer);
-  let toBlock = await rpc.getBlockNumber();
+  let toBlock = throughBlock ?? await rpc.getBlockNumber();
   const size = 200n;
   for (let index = 0; index < chunks; index++) {
     const fromBlock = toBlock >= size ? toBlock - size + 1n : 0n;
@@ -113,6 +124,41 @@ export async function findAuthorizationTransaction({ payer, nonce, client, env =
     toBlock = fromBlock - 1n;
   }
   return undefined;
+}
+
+/** Final reconciliation uses only the binding extracted from the saved signature. */
+export async function reconcileFinalizedAuthorization({ authorization, transactionHint, client, env = process.env }) {
+  const { payer, payTo, nonce, amountMicros, validBefore, paymentId } = authorization;
+  if (![payer, payTo].every(value => /^0x[0-9a-f]{40}$/i.test(value ?? ''))
+    || !/^0x[0-9a-f]{64}$/i.test(nonce ?? '') || ![PRICE_MICROS,HOUR_PRICE_MICROS].includes(amountMicros)
+    || !Number.isSafeInteger(validBefore) || validBefore <= 0) return { outcome: 'unknown', reason: 'missing_original_binding' };
+  const rpc = client || chainClient(env);
+  if (await rpc.getChainId() !== 84532) throw new Error('RPC 网络不是 Base Sepolia。');
+  const block = await rpc.getBlock({ blockTag: 'finalized' });
+  if (!block?.hash || typeof block.number !== 'bigint' || typeof block.timestamp !== 'bigint') throw new Error('无法读取最终确认区块。');
+  const blockRef = { number: block.number.toString(), hash: block.hash, timestamp: Number(block.timestamp) };
+  const used = await rpc.readContract({
+    address: TEST_USDC, abi: authorizationAbi, functionName: 'authorizationState',
+    args: [getAddress(payer), nonce], blockNumber: block.number,
+  });
+  let outcome = { outcome: 'unknown', reason: used ? 'original_transfer_not_verified' : 'authorization_still_valid' };
+  if (used === false && block.timestamp >= BigInt(validBefore)) {
+    outcome = { outcome: 'expired_unpaid' };
+  } else if (used === true) {
+    let verified;
+    const check = hash => verifyTestnetPayment({ transactionHash:hash, payer, payTo, amountMicros, nonce, finalizedThrough:block.number, client:rpc });
+    if (/^0x[0-9a-f]{64}$/i.test(transactionHint ?? '')) {
+      try { verified = await check(transactionHint); } catch { /* search independently */ }
+    }
+    if (!verified) {
+      const hash = await findAuthorizationTransaction({ payer, nonce, throughBlock:block.number, client:rpc });
+      if (hash) verified = await check(hash);
+    }
+    if (verified?.verified) outcome = { outcome:'settled', transactionHash:verified.transactionHash, transfer:verified };
+  }
+  if (outcome.outcome !== 'unknown' && (await rpc.getBlock({blockNumber:block.number})).hash !== block.hash)
+    throw new Error('核对期间区块发生变化。');
+  return { ...outcome, network:LIVE_NETWORK, asset:TEST_USDC, paymentId, payer, payTo, amountMicros, nonce, validBefore, used, finalizedBlock:blockRef };
 }
 
 /**

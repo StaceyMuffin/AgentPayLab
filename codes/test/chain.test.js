@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeAbiParameters, encodeEventTopics, erc20Abi } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { checkTestnet, chainClient, findAuthorizationTransaction, probeAuthorization, publicWallet, verifyTestnetPayment } from '../server/chain.js';
+import { checkTestnet, chainClient, findAuthorizationTransaction, probeAuthorization, publicWallet, reconcileFinalizedAuthorization, verifyTestnetPayment } from '../server/chain.js';
 import { LIVE_NETWORK, PRICE_MICROS, TEST_USDC } from '../server/adapters.js';
 
 // Public test fixtures only; no environment files or external services are used.
@@ -39,6 +39,53 @@ function verifierClient({ chainId = 84532, status = 'success', transactionHash =
 }
 
 const verifyInput = client => ({ transactionHash: TX, payer: PAYER, payTo: PAY_TO, amountMicros: PRICE_MICROS, client });
+
+test('expired authorization releases only after a finalized unused nonce check', async () => {
+  const block = { number:106n, hash:`0x${'12'.repeat(32)}`, timestamp:599n };
+  let used = false;
+  let blockChanged = false;
+  const client = {
+    getChainId:async () => 84532,
+    getBlock:async query => query.blockNumber && blockChanged ? { ...block, hash:TX } : block,
+    readContract:async query => { assert.equal(query.blockNumber, block.number); return used; },
+    getLogs:async () => [],
+  };
+  const authorization = { payer:PAYER, payTo:PAY_TO, nonce:TX, amountMicros:PRICE_MICROS, validBefore:600 };
+  const resolve = () => reconcileFinalizedAuthorization({ authorization, client });
+  assert.equal((await resolve()).outcome, 'unknown');
+  block.timestamp = 600n;
+  assert.equal((await resolve()).outcome, 'expired_unpaid');
+  blockChanged = true;
+  await assert.rejects(resolve, /区块发生变化/);
+  blockChanged = false;
+  used = true;
+  assert.equal((await resolve()).outcome, 'unknown', 'used nonce without matching transfer never releases funds');
+});
+
+test('late settlement requires the original nonce in the same canonical finalized Transfer receipt', async () => {
+  const abi = parseAbi(['event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)']);
+  const nonce = `0x${'98'.repeat(32)}`;
+  const block = { number:105n, hash:`0x${'12'.repeat(32)}`, timestamp:601n };
+  const blockHash = `0x${'34'.repeat(32)}`;
+  const authorization = { payer:PAYER, payTo:PAY_TO, nonce, amountMicros:PRICE_MICROS, validBefore:600 };
+  const logs = [transfer(), { address:TEST_USDC,
+    topics:encodeEventTopics({ abi, eventName:'AuthorizationUsed', args:{ authorizer:PAYER, nonce } }), data:'0x' }];
+  let receiptBlockHash = blockHash;
+  const client = {
+    ...verifierClient(),
+    getBlock:async query => query.blockNumber === 100n ? { hash:blockHash } : block,
+    getTransactionReceipt:async () => ({ status:'success', transactionHash:TX, blockNumber:100n, blockHash:receiptBlockHash, logs }),
+    readContract:async () => true,
+    getLogs:async () => [],
+  };
+  const resolve = () => reconcileFinalizedAuthorization({ authorization, transactionHint:TX, client });
+  assert.equal((await resolve()).outcome, 'settled');
+  receiptBlockHash = block.hash;
+  assert.equal((await resolve()).outcome, 'unknown');
+  receiptBlockHash = blockHash;
+  logs.pop();
+  assert.equal((await resolve()).outcome, 'unknown');
+});
 
 function challenge({ payTo = PAY_TO, token = TEST_USDC, amount = '1000', url = 'http://127.0.0.1:4022/market-data/BTC', network = LIVE_NETWORK } = {}) {
   const required = { x402Version: 2, resource: { url }, extensions: { 'payment-identifier': {} },

@@ -4,10 +4,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createEngine } from './engine.js';
 import { getAdapterStatus, runOpenAIAgent, runBailianAgent, purchaseLiveData, lookupAuthorization, deriveAuthorization } from './adapters.js';
-import { checkTestnet, publicWallet, probeAuthorization, verifyTestnetPayment } from './chain.js';
+import { checkTestnet, publicWallet, probeAuthorization, reconcileFinalizedAuthorization, verifyTestnetPayment } from './chain.js';
 import { WORKLOADS, resolveWorkload } from './workloads.js';
+import { isStressScenario, STRESS_SCENARIOS } from './stress.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const unknownPaymentCount = task => task.metrics?.unknownPayments
+  ?? task.requests?.filter(request => request.status === 'unknown').length ?? 0;
 const SCENARIOS = [
   { id: 'normal', label: '正常支付', description: '完整获取三份数据并形成分析。' },
   { id: 'lost_response', label: '付款后响应丢失', description: '商家已记账，客户端未收到结果，触发重试。' },
@@ -15,6 +18,7 @@ const SCENARIOS = [
   { id: 'duplicate', label: '重复提交', description: '同一份数据被再次请求，检查是否重复付款。' },
   { id: 'concurrent', label: '并发争用预算', description: '同时请求三份数据；建议预算设为 0.002 USDC。' },
   { id: 'revoke_pending', label: '在途撤销', description: '自动在首笔付款在途时撤销；观察后续请求是否被阻止。' },
+  ...STRESS_SCENARIOS,
 ];
 const STRATEGIES = [
   { id: 'baseline', label: '逐次付款', description: '应用层不做业务幂等和任务总预算控制。' },
@@ -54,6 +58,7 @@ export function validateTask(input, { comparison = false, adapters = getAdapterS
   const settlementMode = comparison ? 'simulated' : (input.settlementMode ?? 'simulated');
   if (!['scripted', 'bailian', 'openai'].includes(agentMode)) throw new Error('未知 Agent 模式。');
   if (!['simulated', 'base-sepolia'].includes(settlementMode)) throw new Error('未知结算模式。');
+  if (settlementMode !== 'simulated' && isStressScenario(scenario)) throw new Error('新增压力场景仅支持本地模拟结算。');
   if (agentMode === 'openai' && !adapters.openai.configured) throw new Error('尚未配置 OPENAI_API_KEY。请在本地 .env 配置后重启。');
   if (agentMode === 'bailian' && !adapters.bailian?.configured) throw new Error(adapters.bailian?.reason || '尚未配置 DASHSCOPE_API_KEY。请在本地 .env 配置阿里云百炼后重启。');
   if (agentMode !== 'scripted' && scenario !== 'normal') throw new Error('真实 LLM 第一版支持正常场景；故障对照请使用脚本规划器，以保持工作负载一致。');
@@ -115,6 +120,7 @@ export function createApp({ engine, adapterStatus = getAdapterStatus, preflight 
     req.task = task; next();
   };
   app.get('/api/tasks/:id', getTask, (req,res) => res.json(req.task));
+  app.get('/api/tasks/:id/fees', getTask, (req,res) => res.json(engine.getTaskFees(req.params.id)));
   app.post('/api/tasks/:id/revoke', getTask, (req,res) => res.json(engine.revokeTask(req.params.id)));
   app.post('/api/tasks/:id/reconcile', getTask, async (req,res) => res.json(await engine.reconcileTask(req.params.id)));
   app.post('/api/tasks/:id/recover', getTask, async (req,res) => res.json(await engine.recoverTask(req.params.id)));
@@ -124,7 +130,7 @@ export function createApp({ engine, adapterStatus = getAdapterStatus, preflight 
     const filename = evidenceFile(req.params.id);
     const saved = existsSync(filename) ? JSON.parse(readFileSync(filename,'utf8')) : null;
     const stale = saved && saved.taskStamp !== evidenceStamp(req.task);
-    res.json(saved ? {...saved,stale:Boolean(stale),verified:saved.verified && !stale} : { taskId:req.params.id, payments:[], verified:false, unknownPayments:req.task.requests?.filter(r=>r.status==='unknown').length || 0 });
+    res.json(saved ? {...saved,stale:Boolean(stale),verified:saved.verified && !stale} : { taskId:req.params.id, payments:[], verified:false, unknownPayments:unknownPaymentCount(req.task) });
   });
   app.post('/api/tasks/:id/verify-chain', getTask, async (req,res) => {
     if (req.task.settlementMode !== 'base-sepolia') return res.status(400).json({error:'模拟付款没有链上交易可核验。'});
@@ -155,9 +161,10 @@ export function createApp({ engine, adapterStatus = getAdapterStatus, preflight 
       }
       catch { payments.push({paymentId:payment.id,transactionHash:payment.transactionHash,verified:false,error:'RPC 核验未通过：未能确认匹配的测试 USDC Transfer。可稍后重试核验，不要重新付款。'}); }
     }
-    const unknownPayments = req.task.requests?.filter(r=>r.status==='unknown').length || 0;
+    const unknownPayments = unknownPaymentCount(req.task);
     const taskStamp = evidenceStamp(req.task);
     const stale = taskStamp !== evidenceStamp(engine.getTask(req.task.id));
+    if (!stale) engine.recordNetworkFees(req.task.id, payments);
     const result = {_中文说明:'这是单个真实任务的 Base Sepolia 链上核验证据，记录匹配付款人、收款人、代币和金额的 Transfer；它不证明未知付款不存在。',taskId:req.task.id,checkedAt:new Date().toISOString(),payments,unknownPayments,taskStamp,stale,verified:!stale && payments.length>0 && payments.every(p=>p.verified) && unknownPayments===0,scope:'仅核验已有交易哈希；不证明未知付款不存在。'};
     mkdirSync(evidenceDir,{recursive:true});
     writeFileSync(evidenceFile(req.task.id),JSON.stringify(result,null,2));
@@ -173,6 +180,7 @@ export function createApp({ engine, adapterStatus = getAdapterStatus, preflight 
     } else res.type('application/json').attachment(`${filename}.json`).send(JSON.stringify({
       _中文说明:'这是 AgentPay Lab 单个任务的导出记录，包含配置、请求、支付、事件、结果与指标；模拟和真实链字段必须按 settlementMode 区分。',
       ...task,
+      fees: engine.getTaskFees(task.id),
     },null,2));
   });
   app.get('/api/comparisons', (_req,res) => res.json(engine.listComparisons()));
@@ -215,7 +223,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         return probeAuthorization({ payer: authorization.payer, nonce: authorization.nonce });
       }
     : undefined;
-  const engine = createEngine({dbPath:process.env.DATABASE_PATH || path.join(ROOT,'data/lab.sqlite'),stepDelayMs:Number(process.env.STEP_DELAY_MS || 450),agentRunner,livePurchase:status.x402.configured ? purchaseLiveData : undefined,liveProbe});
+  const liveFinalityProbe = status.x402.configured ? async input => reconcileFinalizedAuthorization({
+    authorization: lookupAuthorization(input), transactionHint:input.transactionHint,
+  }) : undefined;
+  const engine = createEngine({dbPath:process.env.DATABASE_PATH || path.join(ROOT,'data/lab.sqlite'),stepDelayMs:Number(process.env.STEP_DELAY_MS || 450),agentRunner,livePurchase:status.x402.configured ? purchaseLiveData : undefined,liveProbe,liveFinalityProbe});
   const app = createApp({engine});
   const port = Number(process.env.PORT || 4317);
   const server = app.listen(port,'127.0.0.1',() => console.log(`AgentPay Lab\nLocal: http://127.0.0.1:${port}\n结算: 默认模拟；数据: 合成市场快照\n`));

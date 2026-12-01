@@ -2,6 +2,8 @@
 
 MSBD5017 中期汇报实验台：让 Agent 获取付费的合成市场数据或历史小时 K 线，观察预算预留、支付、重试、撤销和对账。界面为中文，所有实验记录保存在本机 SQLite。
 
+本地更新（2026-12-01）：在费用分账基础上新增待确认付款自动对账、并发预算候补、[双证据交付](DELIVERY_RECEIPT.md)和请求审计。四个新故障场景已加入本地模拟实验入口，正式实验和本版本的 Base Sepolia 支付验收尚未执行。历史报告保留原版本的结果。
+
 > **交接摘要（接手者与 Agent 请先读）**：本文件夹中的 `codes/` 已形成可独立运行的 Agent 付费可靠性课程原型：中文 Web 实验台、本地 Express/SQLite 任务引擎、三层预算与原子预留、确定性幂等 nonce、unknown 付款 fail-closed 与原授权恢复、任务/签名 mandate 撤销、审计/导出/统计、BTC/ETH/SOL 合成快照与冻结的 Binance 24 小时负载、三策略 × 六场景模拟对照、可选百炼 Qwen 受信工具调用，以及官方 x402 v2 + Base Sepolia 测试 USDC 买方、商户、facilitator、RPC Transfer 核验和 pending 对账均已实现；当前 99 项自动化测试全部通过，post-mandate 正常三资产真链验收 3/3 通过，五类真链故障已实际触发但仅撤销场景完整通过，超时与并发各安全恢复一笔延迟结算，另有九个未使用授权仍保留 pending，24 根小时线真链验收尚未完成，因此不得把“测试通过”“模拟结果”或“已执行”写成“五类真链全部通过”。接手后或让自己的 Agent 开始工作前，请依次阅读本 README、[PROJECT_INVENTORY.md](PROJECT_INVENTORY.md)（全部模块与完成边界）、[TESTING.md](TESTING.md)（99 项测试和 T/S/L 证据等级）、[TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)（老师反馈落实）、[CONTRACT.md](CONTRACT.md) 与 [STATE.md](STATE.md)（接口、不变量和状态机）、[MANDATE.md](MANDATE.md)（EIP-712 授权/撤销）、[DATA.md](DATA.md)（数据来源）、[reports/README.md](reports/README.md)（实验与真链证据）和 [DEVLOG.md](DEVLOG.md)（更新顺序）；随后先运行 `npm test`，默认用 `npm start` 和模拟模式交互，只有在明确获准花费 Base Sepolia 测试币时才运行带 `--pay` 的命令，并要求 Agent 保留用户已有改动、不得读取或输出 `.env` 私钥/API key、不得为 unknown 请求换 ID/重签或删除 pending、修改功能后同步 README/项目清单/测试说明/老师反馈清单/DEVLOG 及相关报告，这样即可在不破坏证据口径和支付安全边界的前提下快速继续开发。
 
 > 本目录在 2026-11-14 的 `5017/` 文件夹版本基础上更新：保留 AgentPay Lab 实验台，并吸收原 Codes 原型的确定性 nonce、链上授权对账、mandate 三层限额、人工处理指标分类与历史行情负载。老师反馈的逐项落实、代码位置与证据等级见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)；EIP-712 用户签名授权的结构、流程与边界见 [MANDATE.md](MANDATE.md)；请求/支付/任务状态机见 [STATE.md](STATE.md)；来源、口径变化与未移植项见 [MERGE.md](MERGE.md)。数据来源与校验见 [DATA.md](DATA.md)；JSON 中文说明规则与不可修改例外见 [JSON_中文说明.md](JSON_中文说明.md)；开发改动、命令与结果记录见 [DEVLOG.md](DEVLOG.md)；实验产物索引见 [reports/README.md](reports/README.md)。
@@ -38,7 +40,7 @@ MSBD5017 中期汇报实验台：让 Agent 获取付费的合成市场数据或�
 
 ### 测试覆盖概览
 
-当前共有 **99 项**自动化测试：适配器 17、链上逻辑 14、任务引擎 23、故障种子 4、HTTP 10、mandate 6、对账 5、统计 4、工作负载 8、x402 端到端替身 8。最新完整运行 **99/99 通过**。这些测试不访问真实网络或发送付款；真链证据必须另看 `reports/live-*.json`。完整矩阵见 [TESTING.md](TESTING.md)。
+当前本地版本完整开发测试 **106/106 通过**。新增测试覆盖费用分账、待确认付款终态、篡改或缺失交付证据、预留释放后的候补请求。真链证据见历史 `reports/live-*.json`，测试口径见 [TESTING.md](TESTING.md)。
 
 ## 配置钱包与 API Key（真实模式才需要）
 
@@ -56,21 +58,23 @@ cp .env.example .env
 X402_ENABLED=true
 X402_PRIVATE_KEY=<YOUR_PAYER_PRIVATE_KEY>
 X402_PAY_TO=<YOUR_PAY_TO_ADDRESS>
-# 可选：仅 setup/本地商户使用
+# 本地商户可用收款钱包签发收据
 X402_RECEIVER_PRIVATE_KEY=<YOUR_RECEIVER_PRIVATE_KEY>
+# 独立签名时，商户配置 X402_RECEIPT_PRIVATE_KEY，双方配置同一个 X402_RECEIPT_SIGNER 地址
 BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
 X402_FACILITATOR_URL=https://x402.org/facilitator
 X402_MERCHANT_URL=http://127.0.0.1:4022
 ```
 
 - 付款钱包：`X402_PRIVATE_KEY`；收款地址：`X402_PAY_TO`。
+- 商户收据签名默认复用收款钱包。若使用独立签名钱包，私钥只配置在商户侧，买方使用配置的公开地址核验 [x402 收据与数据绑定](DELIVERY_RECEIPT.md)。
 - 没有测试钱包时，可运行 `npm run live:setup -- --create-wallets`，只补齐缺失配置。
 - 给付款钱包领取 Base Sepolia 测试 USDC（[Circle faucet](https://faucet.circle.com/)）。
 - 配置后先跑只读预检：`npm run live:preflight`。预检不会签名或付款。
 
 ### 2. LLM API Key（可选）
 
-不配置时使用脚本规划器，所有模拟实验和 99 项测试仍可运行。
+不配置时使用脚本规划器，所有模拟实验和自动化测试仍可运行。
 
 ```dotenv
 DASHSCOPE_API_KEY=<YOUR_API_KEY>
@@ -140,6 +144,7 @@ npm run benchmark   # 六个场景 × 三种策略，一次确定性运行
 npm run benchmark -- --repeat 20 --fault-rate 0.3 --seed 7
                     # 20 次重复 + 种子化故障；输出 benchmark-repeated.json 与 summary
 npm run benchmark:hours -- --repeat 10 --fault-rate 0.2
+npm run benchmark -- --stress  # 仅运行新增四个本地模拟压力场景，输出使用 benchmark-stress 前缀
 ```
 
 默认写入 `reports/benchmark.json` 与 `reports/benchmark.csv`；重复模式写入 `reports/benchmark-repeated.json`、`benchmark-repeated.csv` 和 `benchmark-repeated-summary.csv`。summary 含每个场景/策略的均值、样本标准差、最小值、最大值和 95% 正态近似区间。`--fault-rate` 用 unit ID 的稳定哈希决定故障位置，同一 `--seed` 下各策略看到相同故障，便于公平对照；默认不启用时保留原来的固定注入位置。
@@ -148,6 +153,8 @@ npm run benchmark:hours -- --repeat 10 --fault-rate 0.2
 
 - 输入分析任务，选择 BTC、ETH、SOL 合成数据，设置数据服务预算。
 - 执行正常流程、付款后丢失响应、付款后超时、重复提交、并发请求、在途撤销六种场景。
+- 可选的模拟压力场景包括网络断开、不完整数据、无效商户收据以及异常并发重试。通过对照实验下拉菜单选择。固定调度默认只对选定请求注入故障，异常并发重试固定同时提交首个请求四次。
+- 在任务的「请求审计」查看付款、预留、数据、收据和链上对账。若原授权仍在等待确认，预留继续占用预算。确认过期未使用后，系统释放预留并自动检查排队请求的准入条件。
 - 比较逐次付款、仅幂等、完整任务控制器三种策略。
 - 查看预算分配、请求状态、支付流水、事件时间线和分析结果。
 - 手动撤销、执行对账、恢复已有未知付款、核验已知交易的链上 Transfer，导出任务 JSON 或指标 CSV。
@@ -224,6 +231,23 @@ flowchart LR
   Facilitator --> Base[Base Sepolia]
   API --> Ledger[SQLite 审计 / 指标]
 ```
+
+## 后端费用分账
+
+通过 `GET /api/tasks/:id/fees` 读取费用，现有任务 JSON 导出也包含 `fees`。数据服务费仍使用原 USDC 账本和预算。模型费用与网络费用单独保存到任务 SQLite 中，使用各自币种。
+
+- `serviceFees` 包含数据服务费预算、已确认支出和预留（micro-USDC），并标记模拟结算。
+- `modelCalls` 逐轮记录 Qwen 或 OpenAI 的调用状态、模型、响应 ID 和返回的 token 用量。有适用的本地单价时按 token 估算并保存单价快照。供应商没返回用量或缺少费率时，金额保留为空。估算不反映折扣、阶梯价、配额或发票实际扣费。
+- `networkFees` 在已有的「核验链上交易」操作（`POST /api/tasks/:id/verify-chain`）成功核验该笔付款后写入，保存链上交易发起地址、L2 执行费、回执提供的 L1 数据费，单位为 wei。缺项按部分测量或未测量记录。同一任务同一交易哈希仅计一条，字段表示整笔交易所见费用，未对批量结算做分摊。已知付款里仍缺完整费用证据的记录列在 `unmeasuredNetworkPaymentIds`。
+- `tradePrincipal` 标为不适用。此实验没有 Swap。
+
+可在服务端通过 `MODEL_FEE_RATES_JSON` 配置费率，按 `供应商:模型` 匹配。以下数字只演示格式，实际填入你们账户对应的单价。单价表示「每百万 token 的费用」，以币种的百万分之一为单位。若使用缓存命中价，加入 `cachedInputPerMillionMicros`。
+
+```dotenv
+MODEL_FEE_RATES_JSON='{"bailian:qwen-plus":{"currency":"CNY","inputPerMillionMicros":1000000,"outputPerMillionMicros":2000000}}'
+```
+
+历史模型用量无法从旧任务还原。历史付款可通过重新核验读取可用的回执字段。
 
 ## 金额与可靠性定义
 

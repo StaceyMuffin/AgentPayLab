@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { privateKeyToAccount } from 'viem/accounts';
 import { createEngine } from '../server/engine.js';
-import { createLivePurchaser, deterministicNonce, LIVE_NETWORK } from '../server/adapters.js';
+import { createLivePurchaser, deterministicNonce, LIVE_NETWORK, lookupAuthorization } from '../server/adapters.js';
 import { createLiveMerchantApp } from '../server/live-merchant.js';
 
 // These public fixture credentials must never hold funds. Only the facilitator
@@ -14,19 +15,21 @@ import { createLiveMerchantApp } from '../server/live-merchant.js';
 const TEST_KEY = `0x${'11'.repeat(32)}`;
 const PAY_TO = `0x${'22'.repeat(20)}`;
 const PAYER = `0x${'33'.repeat(20)}`;
+const RECEIPT_KEY = `0x${'44'.repeat(32)}`;
 const specification = {
   prompt: '获取选定资产的固定合成数据。',
   assets: ['BTC'], budgetMicros: 1000, strategy: 'controlled',
   scenario: 'normal', agentMode: 'scripted', settlementMode: 'base-sepolia',
 };
 
-async function fixture(t, { dropSignedResponses = () => false, amount = '1000' } = {}) {
+async function fixture(t, { dropSignedResponses = () => false, alterPaidResponse, amount = '1000' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'agentpay-x402-flow-'));
   const resources = [];
   const http = [];
   let settlements = 0;
   const merchant = await createLiveMerchantApp({
-    payTo: PAY_TO, dbPath: join(dir, 'merchant.sqlite'),
+    payTo: PAY_TO, dbPath: join(dir, 'merchant.sqlite'), receiptPrivateKey: RECEIPT_KEY,
+    expectedReceiptSigner: privateKeyToAccount(RECEIPT_KEY).address,
     facilitatorClient: {
       getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: 'exact', network: LIVE_NETWORK }], extensions: [], signers: {} }),
       verify: async () => ({ isValid: true, payer: PAYER }),
@@ -39,7 +42,7 @@ async function fixture(t, { dropSignedResponses = () => false, amount = '1000' }
     listener.once('listening', () => resolve(listener));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const env = { X402_ENABLED: 'true', X402_PRIVATE_KEY: TEST_KEY, X402_PAY_TO: PAY_TO, X402_MERCHANT_URL: base };
+  const env = { X402_ENABLED: 'true', X402_PRIVATE_KEY: TEST_KEY, X402_PAY_TO: PAY_TO, X402_RECEIPT_SIGNER: privateKeyToAccount(RECEIPT_KEY).address, X402_MERCHANT_URL: base };
   const fetchImpl = async (url, options) => {
     assert.equal(new URL(url).origin, base, 'integration fixture must never send requests outside its local merchant');
     const signature = new Headers(options.headers).get('PAYMENT-SIGNATURE');
@@ -53,7 +56,7 @@ async function fixture(t, { dropSignedResponses = () => false, amount = '1000' }
       await response.arrayBuffer();
       throw new Error('test transport drops the actual settled HTTP response');
     }
-    return response;
+    return signature && response.ok && alterPaidResponse ? alterPaidResponse(response) : response;
   };
   const openBuyer = () => {
     const buyer = createLivePurchaser({ env, dbPath: join(dir, 'authorizations.sqlite'), fetchImpl });
@@ -72,7 +75,8 @@ async function fixture(t, { dropSignedResponses = () => false, amount = '1000' }
     merchant.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { merchant, http, openBuyer, openEngine, count: () => settlements };
+  return { merchant, http, openBuyer, openEngine, count: () => settlements,
+    lookup: input => lookupAuthorization({ ...input, dbPath:join(dir, 'authorizations.sqlite') }) };
 }
 
 async function run(engine, input = {}) {
@@ -104,7 +108,79 @@ test('engine completes official x402 HTTP payment flow with a mock facilitator',
   assert.equal(task.reservedMicros, 0);
   assert.equal(task.metrics.duplicatePayments, 0);
   assert.equal(task.result.assets[0].symbol, 'BTC');
+  assert.equal(task.requests[0].deliveryStatus, 'verified');
+  const origin = f.lookup({ taskId:task.id, logicalId:task.requests[0].logicalId, paymentId:task.requests[0].logicalId });
+  assert.equal(origin.validBefore > Math.floor(Date.now() / 1000), true);
+  assert.equal(origin.amountMicros, 1000);
   assertSingleAdmission(task);
+});
+
+test('paid HTTP delivery requires data, signed receipt and its matching digest', async t => {
+  let defect = 'missing_receipt';
+  const f = await fixture(t, { alterPaidResponse: async response => {
+    if (!defect) return response;
+    const headers = new Headers(response.headers);
+    headers.delete('content-length');
+    const body = await response.json();
+    if (defect === 'missing_receipt') headers.delete('PAYMENT-RESPONSE');
+    if (defect === 'missing_data') delete body.data;
+    if (defect === 'altered_data') body.data.price += 1;
+    return Response.json(body, { headers });
+  } });
+  const engine = f.openEngine(f.openBuyer());
+  let task = await run(engine);
+  assert.equal(task.requests[0].deliveryStatus, 'disputed');
+  assert.equal(task.requests[0].deliveryEvidence.dataValid, true);
+  assert.equal(task.requests[0].deliveryEvidence.receiptValid, false);
+  assert.equal(task.result.assets.length, 0);
+  for (const [mode, dataValid] of [['missing_data', false], ['altered_data', true]]) {
+    defect = mode;
+    task = await engine.recoverTask(task.id);
+    assert.equal(task.requests[0].deliveryStatus, 'disputed');
+    assert.equal(task.requests[0].deliveryEvidence.dataValid, dataValid);
+    assert.equal(task.requests[0].deliveryEvidence.receiptValid, true);
+    assert.equal(task.requests[0].deliveryEvidence.bindingValid, false);
+    assert.equal(task.result.assets.length, 0);
+  }
+  defect = null;
+  task = await engine.recoverTask(task.id);
+  assert.equal(task.requests[0].deliveryStatus, 'verified');
+  assert.equal(task.result.assets.length, 1);
+  assert.equal(f.count(), 1);
+  assert.equal(new Set(f.http.filter(r => r.signatureHash).map(r => r.signatureHash)).size, 1);
+});
+
+test('finality releases only the expired reservation and admits the next budget waiter', async t => {
+  const calls = [];
+  let finalized = false;
+  const engine = createEngine({ stepDelayMs:0, allowUnsignedLiveMandates:true, autoReconcileIntervalMs:0,
+    livePurchase:async input => {
+      calls.push(input);
+      if (input.asset === 'BTC') throw Object.assign(new Error('Payment outcome unknown'), { code:'PAYMENT_OUTCOME_UNKNOWN' });
+      return { amountMicros:1000, transactionHash:`0x${input.asset === 'ETH' ? 'ee'.repeat(32) : 'aa'.repeat(32)}`,
+        data:{ symbol:input.asset, unit:input.asset, price:1, change24h:0 } };
+    },
+    liveFinalityProbe:async () => finalized
+      ? { outcome:'expired_unpaid', amountMicros:1000, used:false, validBefore:100, finalizedBlock:{ number:'3', timestamp:100 } }
+      : { outcome:'unknown' },
+  });
+  t.after(() => engine.close());
+  let task = await run(engine, { assets:['BTC','ETH','SOL'], budgetMicros:2000, scenario:'concurrent' });
+  assert.equal(task.status, 'waiting_budget');
+  assert.equal(task.reservedMicros, 1000);
+  assert.equal(task.requests.find(r => r.asset === 'SOL').status, 'waiting_budget');
+  await engine.reconcilePendingPayments();
+  assert.equal(calls.some(c => c.asset === 'SOL'), false);
+  finalized = true;
+  await engine.reconcilePendingPayments();
+  await engine.reconcilePendingPayments();
+  task = engine.getTask(task.id);
+  assert.equal(task.requests.find(r => r.asset === 'BTC').paymentStatus, 'expired_unpaid');
+  assert.equal(task.requests.find(r => r.asset === 'SOL').status, 'completed');
+  assert.equal(calls.filter(c => c.asset === 'SOL').length, 1);
+  assert.equal(task.reservedMicros, 0);
+  assert.equal(task.spentMicros, 2000);
+  assert.equal(task.metrics.releasedReservationMicros, 1000);
 });
 
 for (const scenario of ['lost_response', 'timeout_after_payment']) {

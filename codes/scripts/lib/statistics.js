@@ -5,9 +5,10 @@ const METRIC_KEYS = [
   'actualManualActions', 'estimatedHumanInterventions',
   'manualInterventions', 'humanInterventions', 'unknownPayments',
   'recoveryAttempts', 'recoverySuccesses', 'authorizationProbes', 'latencyMs',
+  'deliveryDisputes', 'expiredUnpaid', 'waitingRequests', 'releasedReservationMicros',
 ];
 
-const STATUS_KEYS = ['completed', 'partial', 'failed', 'revoked', 'interrupted'];
+const STATUS_KEYS = ['completed', 'partial', 'failed', 'revoked', 'interrupted', 'waiting_budget'];
 
 export function parseRepeat(value, fallback = 1) {
   if (value === undefined || value === null || value === '') return fallback;
@@ -125,6 +126,7 @@ export function summaryRows(summary) {
         failed: strategy.statuses.failed,
         revoked: strategy.statuses.revoked,
         interrupted: strategy.statuses.interrupted,
+        waitingBudget: strategy.statuses.waiting_budget,
         paymentCountMean: metric('paymentCount'),
         paymentCountStd: std('paymentCount'),
         duplicatePaymentsMean: metric('duplicatePayments'),
@@ -136,6 +138,9 @@ export function summaryRows(summary) {
         // Compatibility column for existing report consumers.
         humanInterventionsMean: metric('humanInterventions'),
         completionRateMean: metric('completionRate'),
+        deliveryDisputesMean: metric('deliveryDisputes'),
+        expiredUnpaidMean: metric('expiredUnpaid'),
+        releasedReservationMicrosMean: metric('releasedReservationMicros'),
         latencyMsMean: metric('latencyMs'),
       });
     }

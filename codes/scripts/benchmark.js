@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createEngine } from '../server/engine.js';
+import { STRESS_SCENARIOS } from '../server/stress.js';
 import {
   compactComparison, parseFaultRate, parseRepeat, parseSeed,
   summarizeComparisons, summaryRows,
@@ -31,7 +32,9 @@ try {
   process.exit(1);
 }
 
-const scenarioNames = ['normal', 'lost_response', 'timeout_after_payment', 'duplicate', 'concurrent', 'revoke_pending'];
+const stress = process.argv.includes('--stress');
+const scenarioNames = stress ? STRESS_SCENARIOS.map(item => item.id)
+  : ['normal', 'lost_response', 'timeout_after_payment', 'duplicate', 'concurrent', 'revoke_pending'];
 const repetitions = [];
 
 for (let repetition = 0; repetition < repeats; repetition++) {
@@ -72,7 +75,7 @@ const directory = path.join(root, 'reports');
 mkdirSync(directory, { recursive: true });
 const suffix = workload === 'hours' ? '-hours' : '';
 const deterministic = repeats === 1 && faultRate === null;
-const baseName = arg('out', `benchmark${suffix}${deterministic ? '' : '-repeated'}`);
+const baseName = arg('out', `benchmark${stress ? '-stress' : ''}${suffix}${deterministic ? '' : '-repeated'}`);
 if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(baseName)) {
   console.error('--out 须为小写字母、数字或连字符组成的文件名前缀。');
   process.exit(1);
@@ -86,7 +89,7 @@ writeFileSync(path.join(directory, `${baseName}.json`), JSON.stringify({
     ? 'Deterministic injected scenarios. One run per strategy/scenario; not a statistical performance benchmark.'
     : `Seeded repeated scenarios: ${repeats} repetition(s), faultRate=${faultRate === null ? 'fixed schedule' : faultRate}, seed=${seed}.`,
   repeats,
-  config: { repeats, faultRate, seed },
+  config: { repeats, faultRate, seed, scenarios: scenarioNames },
   comparisons: firstComparisons,
   repetitions: compactRepetitions,
   summary,

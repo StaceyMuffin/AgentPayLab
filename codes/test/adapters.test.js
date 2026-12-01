@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { privateKeyToAccount } from 'viem/accounts';
 import { createLivePurchaser, createOpenAIAgent, createBailianAgent, getAdapterStatus, deterministicNonce, lookupAuthorization, LIVE_NETWORK } from '../server/adapters.js';
 import { createLiveMerchantApp } from '../server/live-merchant.js';
 import { getMarketSnapshot } from '../server/data.js';
@@ -14,10 +15,12 @@ const TEST_KEY = `0x${'11'.repeat(32)}`; // Public test fixture; never fund this
 const PAY_TO = `0x${'22'.repeat(20)}`;
 const TX = `0x${'ab'.repeat(32)}`;
 const ADDRESS = `0x${'33'.repeat(20)}`;
+const RECEIPT_KEY = `0x${'44'.repeat(32)}`;
 
 async function fixture(t) {
   let settled = 0;
-  const merchant = await createLiveMerchantApp({ payTo: PAY_TO, dbPath: ':memory:', facilitatorClient: {
+  const merchant = await createLiveMerchantApp({ payTo: PAY_TO, dbPath: ':memory:', receiptPrivateKey: RECEIPT_KEY,
+    expectedReceiptSigner: privateKeyToAccount(RECEIPT_KEY).address, facilitatorClient: {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: 'exact', network: LIVE_NETWORK }], extensions: [], signers: {} }),
     verify: async () => ({ isValid: true, payer: ADDRESS }),
     settle: async () => { settled++; return { success: true, transaction: TX, network: LIVE_NETWORK, payer: ADDRESS, amount: '1000' }; },
@@ -27,7 +30,7 @@ async function fixture(t) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const dir = mkdtempSync(join(tmpdir(), 'agentpay-adapters-'));
   t.after(async () => { await new Promise(resolve => server.close(resolve)); merchant.close(); rmSync(dir, { recursive: true, force: true }); });
-  return { merchant, base, dir, count: () => settled, env: { X402_ENABLED: 'true', X402_PRIVATE_KEY: TEST_KEY, X402_PAY_TO: PAY_TO, X402_MERCHANT_URL: base } };
+  return { merchant, base, dir, count: () => settled, env: { X402_ENABLED: 'true', X402_PRIVATE_KEY: TEST_KEY, X402_PAY_TO: PAY_TO, X402_RECEIPT_SIGNER: privateKeyToAccount(RECEIPT_KEY).address, X402_MERCHANT_URL: base } };
 }
 
 test('configuration exposes availability without secrets or claiming verified connectivity', () => {

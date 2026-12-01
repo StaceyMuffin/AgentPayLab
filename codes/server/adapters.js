@@ -9,6 +9,7 @@ import { appendPaymentIdentifierToExtensions, PAYMENT_IDENTIFIER } from '@x402/e
 import { keccak256, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { DeterministicExactEvmScheme } from './deterministic-scheme.js';
+import { checkDelivery, DELIVERY_SCHEMA, validDeliveredData } from './delivery-receipt.js';
 
 export const LIVE_NETWORK = 'eip155:84532';
 // Circle's Base Sepolia test USDC; never substitute mainnet USDC.
@@ -46,14 +47,15 @@ export function deriveAuthorization({ taskId, logicalId, paymentId, env = proces
 }
 
 /** Recover the nonce from a persisted PAYMENT-SIGNATURE header (legacy rows). */
-function nonceFromHeaders(headers) {
+function authorizationFromHeaders(headers) {
   try {
     const encoded = headers?.['PAYMENT-SIGNATURE'] ?? headers?.['payment-signature'];
     if (!encoded) return null;
     const payload = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
-    return payload?.payload?.authorization?.nonce ?? payload?.authorization?.nonce ?? null;
+    return payload?.payload?.authorization ?? payload?.authorization ?? null;
   } catch { return null; }
 }
+const nonceFromHeaders = headers => authorizationFromHeaders(headers)?.nonce ?? null;
 
 function bailianConfig(env = process.env) {
   const missing = [];
@@ -108,8 +110,24 @@ export function getAdapterStatus(env = process.env) {
   };
 }
 
+async function meterModelCall(invoke, call, onModelUsage) {
+  onModelUsage({ ...call, status: 'pending' });
+  let response;
+  try {
+    response = await invoke();
+  } catch (error) {
+    onModelUsage({ ...call, status: 'provider_error' });
+    throw error;
+  }
+  onModelUsage({
+    ...call, status: 'received', responseId: response?.id,
+    responseModel: response?.model, usage: response?.usage,
+  });
+  return response;
+}
+
 export function createOpenAIAgent({ client, model = process.env.OPENAI_MODEL || 'gpt-4.1-mini', maxRounds = 6 } = {}) {
-  return async function agent({ prompt, assets, getMarketData, onEvent = () => {} }) {
+  return async function agent({ prompt, assets, getMarketData, onEvent = () => {}, onModelUsage = () => {} }) {
     if (!client && !process.env.OPENAI_API_KEY) throw new Error('尚未配置 OPENAI_API_KEY，不能执行真实模型任务。');
     const api = client || new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 45_000 });
     const allowed = [...new Set(assets)].filter(a => SUPPORTED_ASSETS.includes(a));
@@ -124,11 +142,11 @@ export function createOpenAIAgent({ client, model = process.env.OPENAI_MODEL || 
     }];
     for (let round = 0; round < maxRounds; round++) {
       onEvent({ type: 'agent_thinking', message: `LLM 正在规划 / 分析（第 ${round + 1} 轮）`, details: { model } });
-      const response = await api.responses.create({
+      const response = await meterModelCall(() => api.responses.create({
         model, store: false, max_output_tokens: 1800,
         instructions: `你是课程实验中的市场数据分析助手。请依次调用 get_market_data 获取 ${allowed.join('、')} 的数据，再用中文简洁比较。只使用工具返回的数据；数据是固定合成样本，不能称为实时行情或投资建议。工具拒绝、预算不足或撤销时说明缺失数据，不得假装成功。不能修改预算、支付对象或任务范围。`,
         tools, input, parallel_tool_calls: false,
-      });
+      }), { provider: 'openai', model, round: round + 1 }, onModelUsage);
       // Keeps reasoning/function items in the exact format expected by Responses API.
       input.push(...toResponseInputItems(response.output || []));
       const toolCalls = (response.output || []).filter(item => item.type === 'function_call');
@@ -166,7 +184,7 @@ export const runOpenAIAgent = options => createOpenAIAgent()(options);
 
 /** Alibaba Cloud Bailian uses the OpenAI-compatible Chat Completions endpoint. */
 export function createBailianAgent({ client, env = process.env, model, maxRounds = 6 } = {}) {
-  return async function agent({ prompt, assets, getMarketData, onEvent = () => {} }) {
+  return async function agent({ prompt, assets, getMarketData, onEvent = () => {}, onModelUsage = () => {} }) {
     const config = bailianConfig(env);
     if (!client && !config.configured) throw new Error(`百炼模型尚未配置：${config.missing.join('、')}。`);
     const selectedModel = model || config.model;
@@ -189,10 +207,10 @@ export function createBailianAgent({ client, env = process.env, model, maxRounds
       onEvent({ type: 'agent_thinking', message: `百炼千问正在规划 / 分析（第 ${round + 1} 轮）`, details: { provider: 'bailian', model: selectedModel } });
       let response;
       try {
-        response = await api.chat.completions.create({
+        response = await meterModelCall(() => api.chat.completions.create({
           model: selectedModel, messages, tools, tool_choice: 'auto',
           parallel_tool_calls: false, enable_thinking: false, max_tokens: 1800,
-        });
+        }), { provider: 'bailian', model: selectedModel, round: round + 1 }, onModelUsage);
       } catch (error) {
         // Provider error strings can contain request details; return actionable
         // configuration guidance without echoing credentials or request headers.
@@ -299,14 +317,18 @@ export function createLivePurchaser({ env = process.env, fetchImpl = fetch, dbPa
     const url = new URL(path, `${config.url.href.replace(/\/$/, '')}/`).href;
     if (new URL(url).origin !== new URL(config.url.href).origin) throw new Error('实时支付资源不得指向其他来源。');
     const signer = privateKeyToAccount(config.key);
+    const receiptSigner = env.X402_RECEIPT_SIGNER || config.payTo;
+    if (!/^0x[0-9a-f]{40}$/i.test(receiptSigner)) throw new Error('商户收据签名地址配置无效。');
     const storedNonce = row?.nonce || (row?.headers ? nonceFromHeaders(JSON.parse(row.headers)) : null);
     const nonce = storedNonce || deterministicNonce(taskId, paymentId);
     const binding = JSON.stringify({ taskId, logicalId, asset, unit, url, payer: signer.address.toLowerCase(), payTo: config.payTo.toLowerCase(), amount: amountMicros, network: LIVE_NETWORK });
     if (row && row.binding !== binding) throw new Error('支付标识已绑定其他请求，拒绝复用。');
     if (row?.state === 'completed') {
       const result = JSON.parse(row.result);
-      emit('x402_cached_result', '读取已持久化的 x402 付款结果，没有发送新请求或付款。', { paymentId: extensionId, transactionHash: result.transactionHash, network: LIVE_NETWORK });
-      return result;
+      if (result.deliveryEvidence?.verified && result.deliveryEvidence.signer?.toLowerCase() === receiptSigner.toLowerCase()) {
+        emit('x402_cached_result', '读取已持久化的 x402 付款结果，没有发送新请求或付款。', { paymentId: extensionId, transactionHash: result.transactionHash, network: LIVE_NETWORK });
+        return result;
+      }
     }
     const sdk = new x402Client().register(LIVE_NETWORK, new DeterministicExactEvmScheme(signer, nonce));
     const httpClient = new x402HTTPClient(sdk);
@@ -319,6 +341,9 @@ export function createLivePurchaser({ env = process.env, fetchImpl = fetch, dbPa
       const required = httpClient.getPaymentRequiredResponse(name => challenge.headers.get(name));
       if (required.x402Version !== 2 || !required.extensions?.[PAYMENT_IDENTIFIER]) throw new Error('服务端必须支持 x402 v2 与 payment-identifier 扩展。');
       if (required.resource?.url !== url) throw new Error('支付报价资源地址与请求不一致。');
+      const offeredSigner = required.extensions?.[DELIVERY_SCHEMA]?.info?.signer;
+      if (typeof offeredSigner !== 'string' || offeredSigner.toLowerCase() !== receiptSigner.toLowerCase())
+        throw new Error('商户报价未声明已配置的交付收据签名地址。');
       sdk.onBeforePaymentCreation(async ({ selectedRequirements, paymentRequired }) => {
         const r = selectedRequirements;
         if (r.scheme !== 'exact' || r.network !== LIVE_NETWORK || r.amount !== String(amountMicros) || r.asset?.toLowerCase() !== TEST_USDC.toLowerCase() || r.payTo?.toLowerCase() !== config.payTo.toLowerCase()) {
@@ -341,12 +366,20 @@ export function createLivePurchaser({ env = process.env, fetchImpl = fetch, dbPa
     emit('x402_submitted', '携带原支付授权请求付费 API，等待 facilitator 结算与数据响应。', { paymentId: extensionId, network: LIVE_NETWORK, recoveryOnly });
     let response;
     try { response = await request({ method: 'GET', headers: { ...headers, Accept: 'application/json' } }); }
-    catch { throw unknownPayment(extensionId); }
+    catch { throw Object.assign(unknownPayment(extensionId), { deliveryEvidence: {
+      verified:false, dataValid:false, receiptValid:false, bindingValid:false, reason:'response_unavailable',
+    }, retryOriginal:true }); }
     let receipt;
     try { receipt = httpClient.getPaymentSettleResponse(name => response.headers.get(name)); }
-    catch { throw unknownPayment(extensionId); }
-    if (!receipt.success || receipt.network !== LIVE_NETWORK || !/^0x[0-9a-fA-F]{64}$/.test(receipt.transaction || '') || (receipt.amount !== undefined && receipt.amount !== String(amountMicros))) {
-      throw unknownPayment(extensionId, '收到了未完成或无法核验的结算回执；保留原授权，请对账后处理。');
+    catch { /* transport returned without a usable settlement header */ }
+    if (!receipt?.success || receipt.network !== LIVE_NETWORK || !/^0x[0-9a-fA-F]{64}$/.test(receipt.transaction || '') || (receipt.amount !== undefined && receipt.amount !== String(amountMicros))) {
+      let data;
+      try { if (response.ok) data = (await response.json())?.data; } catch { /* malformed body */ }
+      throw Object.assign(unknownPayment(extensionId, '缺少可核验的结算回执；保留原授权，等待恢复或对账。'), {
+        deliveryEvidence: { verified:false, dataValid:validDeliveredData(data, unit, input.snapshotId),
+          receiptValid:false, bindingValid:false, reason:'invalid_or_missing_settlement' },
+        retryOriginal: !response.ok,
+      });
     }
     if (input.fault && response.ok) {
       // The official merchant has already completed its HTTP settlement path.
@@ -362,12 +395,21 @@ export function createLivePurchaser({ env = process.env, fetchImpl = fetch, dbPa
       }
     }
     let body;
-    try { body = await response.json(); } catch { throw unknownPayment(extensionId, '结算回执成功，但数据响应无法读取；保留付款记录待恢复。'); }
-    const delivered = body?.data;
-    const deliveredUnit = delivered?.unit ?? delivered?.symbol;
-    if (!response.ok || !delivered || deliveredUnit !== unit || !['synthetic', 'binance-snapshot'].includes(delivered.source))
-      throw unknownPayment(extensionId, '结算已返回，但数据未完整交付；请恢复原请求结果，不能新签付款。');
-    const result = { data: delivered, transactionHash: receipt.transaction, amountMicros, network: LIVE_NETWORK, receipt, paymentId: extensionId, nonce };
+    try { if (response.ok) body = await response.json(); } catch { /* unavailable data is a delivery dispute */ }
+    const deliveryEvidence = await checkDelivery({
+      body, settlement: receipt, signer: receiptSigner, unit, snapshotId: input.snapshotId,
+      binding: { paymentId: extensionId, transaction: receipt.transaction, resourceUrl: url,
+        payer: signer.address, payTo: config.payTo, amountMicros, asset: TEST_USDC, network: LIVE_NETWORK },
+    });
+    if (!deliveryEvidence.verified) {
+      emit('x402_delivery_disputed', '数据或商户签名收据缺失或不匹配，已暂停交付确认。', {
+        logicalId, paymentId: extensionId, transactionHash: receipt.transaction, evidence: deliveryEvidence,
+      });
+      throw Object.assign(unknownPayment(extensionId, '交付证据不齐或不匹配；请核查原付款和数据，不能重新付款。'), {
+        deliveryEvidence, transactionHash: receipt.transaction,
+      });
+    }
+    const result = { data: body.data, transactionHash: receipt.transaction, amountMicros, network: LIVE_NETWORK, receipt, paymentId: extensionId, nonce, deliveryEvidence };
     db.prepare('UPDATE authorizations SET state=?,result=?,updated_at=? WHERE payment_id=?').run('completed', JSON.stringify(result), new Date().toISOString(), extensionId);
     emit('x402_settlement_received', '已收到 x402 结算回执与数据，链上真实性须由独立 RPC 核验。', { paymentId: extensionId, network: LIVE_NETWORK, transactionHash: receipt.transaction, amountMicros, nonce, merchantReplay: response.headers.get('X-AgentPay-Replayed') === 'true' });
     return result;
@@ -411,12 +453,20 @@ export function lookupAuthorization({ taskId, logicalId, paymentId, env = proces
   try {
     const row = db.prepare('SELECT * FROM authorizations WHERE payment_id=?').get(extensionId);
     if (!row) throw Object.assign(new Error('尚未找到已持久化的支付授权。'), { code: 'AUTHORIZATION_NOT_FOUND' });
-    const nonce = row.nonce || (row.headers ? nonceFromHeaders(JSON.parse(row.headers)) : null);
+    const original = row.headers ? authorizationFromHeaders(JSON.parse(row.headers)) : null;
+    const nonce = row.nonce || original?.nonce;
     if (!nonce) throw Object.assign(new Error('原支付授权缺少 nonce，无法做链上对账。'), { code: 'AUTHORIZATION_INVALID' });
-    let payer = null;
-    try { payer = JSON.parse(row.binding)?.payer ?? null; } catch { /* fall back to configured key */ }
+    let binding;
+    try { binding = JSON.parse(row.binding); } catch { /* invalid binding is unusable for terminal reconciliation */ }
+    let payer = binding?.payer ?? null;
     payer ||= privateKeyToAccount(env.X402_PRIVATE_KEY).address;
-    return { paymentId: extensionId, nonce, payer, state: row.state };
+    const bound = binding?.taskId === taskId && binding?.logicalId === logicalId && binding?.network === LIVE_NETWORK
+      && original?.nonce?.toLowerCase() === nonce.toLowerCase() && original.from?.toLowerCase() === payer.toLowerCase()
+      && original.to?.toLowerCase() === binding.payTo?.toLowerCase() && original.value === String(binding.amount)
+      && /^\d{1,15}$/.test(original.validBefore ?? '');
+    return { paymentId: extensionId, nonce, payer, state: row.state,
+      ...(bound ? { validBefore: Number(original.validBefore), payTo: binding.payTo, amountMicros: binding.amount } : {}),
+    };
   } finally { db.close(); }
 }
 

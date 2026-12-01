@@ -8,6 +8,7 @@ import { createApp, validateTask } from '../server/index.js';
 
 const adapterStatus = () => ({ bailian:{configured:false,model:'qwen-plus'},openai:{configured:false,model:'gpt-4.1-mini'},x402:{configured:false,network:'eip155:84532',reason:'测试网尚未配置。'} });
 const fixture = {id:'task-example',prompt:'数据分析',status:'completed',strategy:'controlled',scenario:'normal',settlementMode:'simulated',budgetMicros:5000,spentMicros:3000,metrics:{paymentCount:3,duplicatePayments:0}};
+const feeFixture = { taskId: fixture.id, serviceFees: { currency: 'USDC', spentMicros: 3000 }, modelCalls: [], networkFees: [] };
 
 test('reject malformed budgets, duplicate assets and unconfigured external execution', () => {
   for (const budgetMicros of [-1,1.5,NaN,'1000',1000001]) assert.throws(() => validateTask({budgetMicros}));
@@ -29,7 +30,7 @@ test('reject malformed budgets, duplicate assets and unconfigured external execu
 
 test('HTTP API serves structured errors, protects mutation origin, and exports real task data', async t => {
   let creates = 0;
-  const engine = {listTasks:()=>[fixture],getTask:id=>id===fixture.id?fixture:null,createTask:input=>{creates++;return {...fixture,...input};},listComparisons:()=>[],revokeTask:()=>fixture,reconcileTask:()=>fixture,runComparison:async()=>({runs:[]})};
+  const engine = {listTasks:()=>[fixture],getTask:id=>id===fixture.id?fixture:null,getTaskFees:()=>feeFixture,createTask:input=>{creates++;return {...fixture,...input};},listComparisons:()=>[],revokeTask:()=>fixture,reconcileTask:()=>fixture,runComparison:async()=>({runs:[]})};
   const server = createApp({engine,adapterStatus}).listen(0,'127.0.0.1');
   await new Promise(resolve=>server.once('listening',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -53,7 +54,11 @@ test('HTTP API serves structured errors, protects mutation origin, and exports r
   assert.match(response.headers.get('content-disposition'),/attachment/);
   assert.match(await response.text(),/"paymentCount"/);
   response = await fetch(`${base}/api/tasks/${fixture.id}/export`);
-  assert.equal((await response.json()).spentMicros,3000);
+  const exported = await response.json();
+  assert.equal(exported.spentMicros,3000);
+  assert.deepEqual(exported.fees, feeFixture);
+  response = await fetch(`${base}/api/tasks/${fixture.id}/fees`);
+  assert.deepEqual(await response.json(), feeFixture);
 });
 
 const TX_A = `0x${'ab'.repeat(32)}`;
@@ -73,6 +78,7 @@ async function chainApi(t, { task = liveTask(), verifyPayment, recoverTask, wall
   const calls = [];
   const engine = {
     getTask: id => id === state.task.id ? structuredClone(state.task) : null,
+    recordNetworkFees: () => {},
     recoverTask: async id => recoverTask ? recoverTask(id) : structuredClone(state.task),
   };
   const verify = async input => {

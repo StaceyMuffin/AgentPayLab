@@ -22,7 +22,11 @@ Object.assign(eventTypes, { created: '任务创建', started: '任务开始', fi
 Object.assign(eventTypes, { x402_challenge: '收到 HTTP 402', x402_quote_validated: '报价已校验', x402_authorization_saved: '授权已保存', x402_authorization_reused: '复用原签名', x402_submitted: '提交支付授权', x402_settlement_received: '收到结算回执', x402_response_discarded: 'HTTP 响应故障', x402_cached_result: '读取已付结果', recovery_started: '恢复原请求', recovery_success: '恢复成功', recovery_failed: '恢复仍未确认', recovery_finished: '恢复结束' });
 Object.assign(eventTypes, { blocked_per_tx_cap: '单笔上限阻止', blocked_daily_cap: '日限额阻止', authorization_state_checked: '链上授权状态', authorization_probe_failed: '授权状态探测失败', manual_recovery: '手动恢复' });
 Object.assign(eventTypes, { mandate_revoked: '签名授权撤销', blocked_mandate: '签名授权阻止' });
+Object.assign(statuses, { waiting_budget: '等待预算', expired_unpaid: '过期未扣款', disputed: '交付有争议', unpaid: '未付款', created: '等待准入', admitted: '已获准', paying: '付款中' });
+Object.assign(eventTypes, { waiting_budget: '等待预算', reservation_closed: '预留已解除', authorization_expired_unpaid: '授权过期未使用', late_settlement_confirmed: '迟到结算已确认', finality_probe_failed: '链上对账暂未完成', delivery_dispute_opened: '交付争议' });
 const running = (task) => task && ['queued', 'running'].includes(task.status);
+const tracking = (task) => running(task) || task?.status === 'waiting_budget'
+  || (task?.settlementMode === 'base-sepolia' && task.reservedMicros > 0 && task.metrics?.unknownPayments > 0);
 const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const number = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const money = (micros) => (number(micros) / 1e6).toFixed(6).replace(/0{1,3}$/, '').replace(/\.$/, '.000');
@@ -95,6 +99,8 @@ function updateFormHints() {
     : `${count} 份共 ${money(count * price)} USDC`;
   const live = $('#settlement-mode').value === 'base-sepolia';
   const model = $('#agent-mode').value === 'bailian';
+  for (const option of $$('#scenario option[data-simulated-only]')) option.disabled = live;
+  if ($('#scenario').selectedOptions[0]?.disabled) $('#scenario').value = 'normal';
   const scenario = $('#scenario').value;
   const faultHint = scenario === 'lost_response' ? '在实际 x402 HTTP 结算响应返回后丢弃响应，再复用原签名恢复。' : scenario === 'timeout_after_payment' ? '在实际 HTTP 结算响应边界注入受控超时，再恢复原请求；此场景不测量链上延迟。' : scenarios[scenario]?.description || '';
   const hoursHint = hours && scenario === 'concurrent' ? '24 根 K 线同时请求。建议预算 0.12 USDC，观察只有 12 根获准。' : hours ? '24 根 BTC-USD 小时 K 线来自冻结的 Binance 快照；故障按每第 5 根注入。' : '';
@@ -337,9 +343,10 @@ function updateButtons() {
   const liveTask = state.task?.settlementMode === 'base-sepolia';
   const unknown = state.task?.requests?.some(request => request.status === 'unknown');
   const liveWithoutMandate = $('#settlement-mode')?.value === 'base-sepolia' && !$('#mandate-id')?.value;
-  $('#run-task').disabled = !state.config || state.busy || isRunning || state.mutation || liveWithoutMandate;
+  const waitingBudget = state.task?.status === 'waiting_budget';
+  $('#run-task').disabled = !state.config || state.busy || isRunning || waitingBudget || state.mutation || liveWithoutMandate;
   $('#run-task span').textContent = state.busy ? '正在启动…' : isRunning ? '实验运行中' : '开始实验';
-  $('#revoke-task').disabled = !isRunning || Boolean(state.task?.revokedAt) || state.mutation;
+  $('#revoke-task').disabled = !(isRunning || waitingBudget) || Boolean(state.task?.revokedAt) || state.mutation;
   $('#reconcile-task').disabled = !state.task || state.mutation || state.verifying || isRunning;
   $('#recover-task').hidden = !liveTask;
   $('#recover-task').disabled = !liveTask || !unknown || isRunning || state.mutation || state.verifying;
@@ -400,10 +407,14 @@ function renderTask() {
   $('#budget-track').setAttribute('aria-label', task ? `预算 ${money(budget)} USDC，已记录支出 ${money(spent)}，预算预留 ${money(reserved)}，可用 ${money(available)}` : `任务预算 ${money(budget)} USDC，尚未开始实验`);
   const warning = $('#budget-warning');
   warning.hidden = !(task && (spent > budget || reserved > 0 && !running(task)));
-  warning.textContent = spent > budget ? `客户端已确认支出超出预算 ${money(spent - budget)} USDC。` : '仍有待确认付款，预留金额不会因超时自动释放。';
+  warning.textContent = spent > budget ? `客户端已确认支出超出预算 ${money(spent - budget)} USDC。`
+    : task?.settlementMode === 'base-sepolia' ? '付款待确认。系统继续对账，确认原授权过期且未使用后释放预留。'
+      : '付款待确认，预留金额仍占用预算。';
   const notice = $('#task-notice');
   const notices = [];
   if (task?.error) notices.push(String(task.error));
+  if (metrics.waitingRequests) notices.push(`${metrics.waitingRequests} 个请求等待预算，释放预留后会重新检查准入条件。`);
+  if (metrics.deliveryDisputes) notices.push(`${metrics.deliveryDisputes} 个请求存在交付争议，可在「请求审计」查看证据。`);
   if (task?.revokedAt) notices.push(`已于 ${time(task.revokedAt)} 停止新请求。此前获准的付款仍可能完成；这不是撤回已经提交的链上授权。`);
   if (task && task.strategy !== 'controlled') notices.push('当前为对照策略：没有任务总预算控制。界面的预算用于测量超支，不会自动阻止付款。');
   if (task?.reconciliationWarning) notices.push(task.reconciliationWarning);
@@ -424,10 +435,36 @@ function renderTask() {
   renderChainEvidence();
   renderHistory();
 }
+function auditRequest(request, expanded) {
+  const payment = request.paymentStatus;
+  const evidence = request.deliveryEvidence;
+  const finality = request.finalityEvidence;
+  const delivery = { verified:'交付已验证', disputed:'交付有争议', legacy_or_simulated:'已交付', unconfirmed:'交付待确认', not_delivered:'未交付' };
+  const check = value => value === true ? '通过' : value === false ? '缺失或未通过' : '未核验';
+  const proof = finality?.finalizedBlock ? `已查最终确认区块 #${finality.finalizedBlock.number}` : '暂无最终确认凭证';
+  return `<details class="audit-request${request.deliveryStatus === 'disputed' ? ' audit-disputed' : ''}" data-request-id="${esc(request.id)}" ${expanded ? 'open' : ''}>
+    <summary><strong>${esc(request.unitId || request.asset)}</strong>
+      <span>${esc(statuses[request.status] || request.status)}</span>
+      <span>${esc(delivery[request.deliveryStatus] || '交付待确认')}</span></summary>
+    <dl class="audit-fields">
+      <div><dt>付款</dt><dd>${esc(statuses[payment] || '待确认')} · ${money(request.amountMicros)} USDC</dd></div>
+      <div><dt>预算预留</dt><dd>${money(request.reservedMicros)} USDC</dd></div>
+      <div><dt>返回数据</dt><dd>${check(evidence?.dataValid)}</dd></div>
+      <div><dt>商户签名收据</dt><dd>${check(evidence?.receiptValid)}</dd></div>
+      <div><dt>数据与付款绑定</dt><dd>${check(evidence?.bindingValid)}</dd></div>
+      <div><dt>链上对账</dt><dd>${esc(proof)}</dd></div>
+      <div><dt>请求尝试</dt><dd>${number(request.attempts)} 次</dd></div>
+      <div><dt>请求编号</dt><dd title="${esc(request.logicalId)}">${esc(requestLabel(request.logicalId))}</dd></div>
+      ${evidence?.dataHash ? `<div class="audit-hash"><dt>数据摘要</dt><dd><code>${esc(evidence.dataHash)}</code></dd></div>` : ''}
+    </dl>
+    ${evidence?.simulated ? '<p>以上为实验注入的模拟证据。</p>' : ''}
+  </details>`;
+}
 function renderTab() {
   const task = state.task;
   const container = $('#tab-content');
   const expandedEvents = new Set([...container.querySelectorAll('details[open][data-event-id]')].map((node) => node.dataset.eventId));
+  const expandedRequests = new Set([...container.querySelectorAll('details[open][data-request-id]')].map(node => node.dataset.requestId));
   const nearBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 45;
   const oldScroll = container.scrollTop;
   if (!task) {
@@ -446,7 +483,9 @@ function renderTab() {
     else container.scrollTop = oldScroll;
   } else if (state.tab === 'requests') {
     const requests = task.requests || [];
-    container.innerHTML = requests.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">数据 / 逻辑请求</th><th scope="col">状态</th><th scope="col">尝试</th><th scope="col">单次费用</th></tr></thead><tbody>${requests.map((request) => `<tr><td><strong>${esc(request.unitId || request.asset)}</strong><span class="request-id" title="${esc(request.logicalId)}">${esc(requestLabel(request.logicalId))}</span></td><td><span class="status-chip status-${esc(request.status)}">${esc(statuses[request.status] || request.status)}</span></td><td>${esc(request.attempts ?? 1)}</td><td>${money(request.amountMicros ?? state.config?.priceMicros ?? 1000)}<span class="simulated-label">USDC</span></td></tr>`).join('')}</tbody></table></div>` : emptyPanel('还没有数据请求', 'Agent 发起数据工具调用后，请求和重试次数会显示在这里。');
+    container.innerHTML = requests.length ? `<div class="audit-list">${requests.map(request => auditRequest(request, expandedRequests.has(request.id))).join('')}</div>`
+      : emptyPanel('还没有数据请求', '发起请求后，这里会显示付款、预算预留与交付证据。');
+    container.scrollTop = oldScroll;
   } else {
     const payments = task.payments || [];
     container.innerHTML = payments.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">付款 / 数据</th><th scope="col">结算金额</th><th scope="col">记录时间</th><th scope="col">来源</th></tr></thead><tbody>${payments.map((payment) => {
@@ -484,6 +523,7 @@ function renderMetrics() {
   const extras = [
     `<span>${live ? '付款回执' : '结算'} <b>${number(m.paymentCount)}</b></span>`,
     `<span>撤销后准入 <b class="${number(m.postRevokeAdmissions) ? 'bad-text' : ''}">${number(m.postRevokeAdmissions)}</b></span>`,
+    `<span>交付争议 <b class="${number(m.deliveryDisputes) ? 'bad-text' : ''}">${number(m.deliveryDisputes)}</b></span>`,
     m.estimatedHumanInterventions != null ? `<span>预计需处理 <b class="${number(m.estimatedHumanInterventions) ? 'bad-text' : ''}">${number(m.estimatedHumanInterventions)}</b></span>` : '',
     m.actualManualActions != null ? `<span>实际人工操作 <b>${number(m.actualManualActions)}</b></span>` : '',
     `<span>${live ? '本地回执账差' : '客户端与商户账差'} <b class="${number(m.ledgerDifferenceMicros) ? 'bad-text' : ''}">${money(m.ledgerDifferenceMicros)}</b></span>`,
@@ -502,7 +542,7 @@ function setTab(tab, focus = false) {
 function stopPolling() { clearTimeout(state.polling); state.polling = null; }
 function schedulePoll() {
   stopPolling();
-  if (!running(state.task)) return;
+  if (!tracking(state.task)) return;
   const id = state.task.id;
   state.polling = setTimeout(async () => {
     try {
@@ -510,14 +550,14 @@ function schedulePoll() {
       if (state.task?.id !== id) return;
       state.task = task;
       renderTask();
-      if (running(task)) schedulePoll();
-      else { await refreshHistory(); if (task.settlementMode === 'base-sepolia') await loadChainEvidence(id); toast(`任务${statuses[task.status] || '已结束'}，可查看记录并执行对账。`); }
+      if (tracking(task)) schedulePoll();
+      else { await refreshHistory(); if (task.settlementMode === 'base-sepolia') await loadChainEvidence(id); toast(`任务${statuses[task.status] || '已结束'}，可查看付款与交付记录。`); }
     } catch (error) {
       if (state.task?.id !== id) return;
       showError('#global-error', error);
       state.polling = setTimeout(schedulePoll, 2500);
     }
-  }, 650);
+  }, running(state.task) ? 650 : 5000);
 }
 async function selectTask(id, scroll = false) {
   const version = ++state.loadVersion;
@@ -610,7 +650,7 @@ function renderComparison() {
   const baseline = runs.find((run) => run.strategy === 'baseline');
   const rows = runs.map((run) => {
     const m = run.metrics || {};
-    return `<tr><td><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span></td><td>${number(m.paymentCount)}</td><td class="${number(m.duplicatePayments) ? 'bad-text' : ''}">${number(m.duplicatePayments)} 笔</td><td class="${number(m.budgetDeviationMicros) > 0 ? 'bad-text' : ''}">${money(m.budgetDeviationMicros)}</td><td class="${number(m.overspendMicros) ? 'bad-text' : ''}">${money(m.overspendMicros)}</td><td>${number(m.completedAssets)} / ${number(m.totalAssets) || 3}</td><td>${number(m.postRevokeAdmissions)}</td><td><button class="button text-button" data-open-run="${esc(run.id)}">查看记录</button></td></tr>`;
+    return `<tr><td><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span></td><td>${number(m.paymentCount)}</td><td class="${number(m.duplicatePayments) ? 'bad-text' : ''}">${number(m.duplicatePayments)} 笔</td><td class="${number(m.budgetDeviationMicros) > 0 ? 'bad-text' : ''}">${money(m.budgetDeviationMicros)}</td><td class="${number(m.overspendMicros) ? 'bad-text' : ''}">${money(m.overspendMicros)}</td><td>${number(m.completedAssets)} / ${number(m.totalAssets) || 3}${m.deliveryDisputes ? `<span class="simulated-label bad-text">${number(m.deliveryDisputes)} 项争议</span>` : ''}</td><td>${number(m.postRevokeAdmissions)}</td><td><button class="button text-button" data-open-run="${esc(run.id)}">查看记录</button></td></tr>`;
   }).join('');
   const summary = controlled && baseline ? `本轮完整控制器：重复付款 ${number(controlled.metrics?.duplicatePayments)} 笔，超支 ${money(controlled.metrics?.overspendMicros)} USDC，交付 ${number(controlled.metrics?.completedAssets)} / ${number(controlled.metrics?.totalAssets) || 3} 份数据。逐次付款基线：重复付款 ${number(baseline.metrics?.duplicatePayments)} 笔，超支 ${money(baseline.metrics?.overspendMicros)} USDC。` : '以上指标根据本轮任务请求与独立商户账本计算。';
   node.innerHTML = `<div class="comparison-header"><div><h3>${esc(scenarios[comparison.scenario]?.label || comparison.scenario)}</h3><p>${esc(time(comparison.createdAt, true))} · 统一预算 ${money(budget)} USDC · 固定合成数据</p></div><span class="status-chip">本地模拟结果</span></div><div class="comparison-chart"><div class="chart-topline"><strong>商户实际收款 / USDC</strong><span class="chart-budget-legend"><i></i>任务预算 ${money(budget)}</span></div>${runs.map((run) => `<div class="chart-row"><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span><div class="chart-lane" role="img" aria-label="${esc(strategies[run.strategy])}：商户收款 ${money(merchantTotal(run))} USDC，预算 ${money(budget)}"><div class="chart-bar ${esc(run.strategy)}" style="width:${Math.min(100, merchantTotal(run) / maximum * 100)}%"></div><span class="chart-budget-line" style="left:${Math.min(100, budget / maximum * 100)}%"></span></div><span class="chart-value">${money(merchantTotal(run))}</span></div>`).join('')}</div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">支付策略</th><th scope="col">付款数</th><th scope="col">重复付款</th><th scope="col">预算偏差 / USDC</th><th scope="col">超支 / USDC</th><th scope="col">交付数据</th><th scope="col">撤销后准入</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table></div><p class="comparison-summary">${esc(summary)} 预算偏差 = 已结算金额 − 初始预算；部分完成可能是预算或撤销策略主动停止的结果。</p>`;
@@ -657,6 +697,15 @@ async function runComparison(event) {
 }
 async function refreshConfig() {
   state.config = await api('/api/config');
+  for (const scenario of state.config.scenarios.filter(item => item.id.startsWith('stress_'))) {
+    scenarios[scenario.id] = { ...scenario, short:scenario.label };
+    for (const id of ['scenario', 'compare-scenario']) {
+      if ($(`#${id} option[value="${scenario.id}"]`)) continue;
+      const option = new Option(scenario.label, scenario.id);
+      option.dataset.simulatedOnly = 'true';
+      $(`#${id}`).add(option);
+    }
+  }
   renderConfig();
   const indicator = $('#server-indicator');
   indicator.className = 'connection-indicator connected';
@@ -678,7 +727,7 @@ async function initialize() {
     renderHistory();
     renderComparisonHistory();
     renderComparison();
-    const pending = state.tasks.find(running);
+    const pending = state.tasks.find(tracking);
     if (pending) await selectTask(pending.id);
   } catch (error) {
     $('#server-indicator').className = 'connection-indicator offline';

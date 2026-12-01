@@ -5,13 +5,15 @@ import { dirname } from 'node:path';
 import { getUnitSnapshot, summarizeUnits, PRICE_MICROS as DEFAULT_PRICE_MICROS, SUPPORTED_ASSETS, SNAPSHOT_ID } from './data.js';
 import { resolveWorkload } from './workloads.js';
 import { LIVE_NETWORK, TEST_USDC } from './adapters.js';
+import { modelFeeEntry, readModelRates } from './fees.js';
+import { isStressScenario, STRESS_SCENARIOS } from './stress.js';
 import {
   SIMULATED_ASSET, SIMULATED_NETWORK, ZERO_ADDRESS, agentIdForMode, resourcesForTask,
   verifyMandateEnvelope, verifyRevocationEnvelope,
 } from './mandate.js';
 
 const STRATEGIES = ['baseline', 'idempotent', 'controlled'];
-const SCENARIOS = ['normal', 'lost_response', 'timeout_after_payment', 'duplicate', 'concurrent', 'revoke_pending'];
+const SCENARIOS = ['normal', 'lost_response', 'timeout_after_payment', 'duplicate', 'concurrent', 'revoke_pending', ...STRESS_SCENARIOS.map(item => item.id)];
 const now = () => new Date().toISOString();
 const parse = (value, fallback = null) => value ? JSON.parse(value) : fallback;
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
@@ -40,7 +42,8 @@ function ensureColumn(db, table, column, ddl) {
 }
 
 export function createEngine({
-  dbPath = ':memory:', stepDelayMs = 400, agentRunner, livePurchase, liveProbe,
+  dbPath = ':memory:', stepDelayMs = 400, agentRunner, livePurchase, liveProbe, liveFinalityProbe,
+  autoReconcileIntervalMs = 15_000,
   env = process.env, allowUnsignedLiveMandates = false,
 } = {}) {
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
@@ -84,6 +87,14 @@ export function createEngine({
     CREATE TABLE IF NOT EXISTS comparisons (
       id TEXT PRIMARY KEY, created_at TEXT NOT NULL, result TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS task_fee_entries (
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      kind TEXT NOT NULL CHECK(kind IN ('model_call','network_fee')),
+      reference TEXT NOT NULL,
+      recorded_at TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      PRIMARY KEY(task_id, kind, reference)
+    );
     CREATE INDEX IF NOT EXISTS events_task ON events(task_id, id);
     CREATE INDEX IF NOT EXISTS payments_task ON merchant_payments(task_id);
   `);
@@ -97,6 +108,9 @@ export function createEngine({
   ensureColumn(db, 'requests', 'probe_used', 'INTEGER');
   ensureColumn(db, 'requests', 'probe_tx', 'TEXT');
   ensureColumn(db, 'requests', 'probe_at', 'TEXT');
+  ensureColumn(db, 'requests', 'finality_evidence', 'TEXT');
+  ensureColumn(db, 'requests', 'delivery_evidence', 'TEXT');
+  ensureColumn(db, 'requests', 'settlement_hint', 'TEXT');
   ensureColumn(db, 'merchant_payments', 'unit_id', 'TEXT');
   ensureColumn(db, 'merchant_payments', 'nonce', 'TEXT');
   ensureColumn(db, 'mandates', 'signature', 'TEXT');
@@ -134,6 +148,8 @@ export function createEngine({
   const running = new Map();
   const recovering = new Set();
   const inFlight = new Map();
+  const checking = new Set();
+  const draining = new Set();
   const faulted = new Set();
   const getRow = id => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
   const requireRow = id => {
@@ -141,6 +157,62 @@ export function createEngine({
     if (!task) throw fail('找不到该任务。', 'NOT_FOUND');
     return task;
   };
+  const modelRates = readModelRates(env.MODEL_FEE_RATES_JSON);
+  const saveFeeEntry = db.prepare(`
+    INSERT INTO task_fee_entries(task_id,kind,reference,recorded_at,detail) VALUES(?,?,?,?,?)
+    ON CONFLICT(task_id,kind,reference) DO UPDATE SET recorded_at=excluded.recorded_at, detail=excluded.detail
+  `);
+
+  function recordNetworkFees(taskId, evidence) {
+    const transactions = new Map();
+    for (const proof of evidence) {
+      if (proof.verified !== true || !proof.networkFee || !/^0x[\da-f]{64}$/i.test(proof.transactionHash ?? '')) continue;
+      const hash = proof.transactionHash.toLowerCase();
+      if (!transactions.has(hash)) {
+        transactions.set(hash, { ...proof.networkFee, transactionHash: hash, network: LIVE_NETWORK, paymentIds: [] });
+      }
+      transactions.get(hash).paymentIds.push(proof.paymentId);
+    }
+    if (!transactions.size) return;
+    transaction(() => {
+      const priorEntry = db.prepare("SELECT detail FROM task_fee_entries WHERE task_id=? AND kind='network_fee' AND reference=?");
+      for (const [hash, detail] of transactions) {
+        const prior = parse(priorEntry.get(taskId, hash)?.detail);
+        const paymentIds = [...new Set([...(prior?.paymentIds ?? []), ...detail.paymentIds])];
+        const fee = prior?.status === 'measured' && detail.status !== 'measured' ? prior : detail;
+        saveFeeEntry.run(taskId, 'network_fee', hash, now(), JSON.stringify({ ...fee, paymentIds }));
+      }
+    });
+  }
+
+  function getTaskFees(taskId) {
+    const task = requireRow(taskId);
+    const simulated = parse(task.input).settlementMode === 'simulated';
+    const entries = db.prepare('SELECT kind,detail,recorded_at FROM task_fee_entries WHERE task_id=? ORDER BY kind, reference').all(taskId);
+    const modelCalls = [];
+    const networkFees = [];
+    const measuredPayments = new Set();
+    for (const entry of entries) {
+      const detail = { ...parse(entry.detail), recordedAt: entry.recorded_at };
+      if (entry.kind === 'model_call') modelCalls.push(detail);
+      else {
+        networkFees.push(detail);
+        if (detail.status === 'measured') for (const id of detail.paymentIds) measuredPayments.add(id);
+      }
+    }
+    const unmeasuredNetworkPaymentIds = db.prepare('SELECT id FROM merchant_payments WHERE task_id=? AND simulated=0').all(taskId)
+      .filter(({ id }) => !measuredPayments.has(id)).map(({ id }) => id);
+    const unresolvedPaymentCount = db.prepare("SELECT count(*) AS count FROM requests WHERE task_id=? AND status='unknown'").get(taskId).count;
+    return {
+      taskId,
+      serviceFees: { currency: 'USDC', simulated, budgetMicros: task.budget, spentMicros: task.spent, reservedMicros: task.reserved },
+      modelCalls,
+      networkFees,
+      unmeasuredNetworkPaymentIds,
+      unresolvedPaymentCount,
+      tradePrincipal: { status: 'not_applicable' },
+    };
+  }
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
     try { const result = fn(); db.exec('COMMIT'); return result; }
@@ -236,7 +308,7 @@ export function createEngine({
     db.prepare(`UPDATE mandates SET revoked_at = ?, revocation_epoch = ?, revocation_signature = ?, revocation_hash = ? WHERE id = ?`)
       .run(new Date(verified.message.revokedAt * 1000).toISOString(), verified.message.revocationEpoch,
         verified.signature, verified.revocationHash, id);
-    const affected = db.prepare("SELECT id FROM tasks WHERE mandate_id = ? AND status IN ('queued','running','interrupted')").all(id);
+    const affected = db.prepare("SELECT id FROM tasks WHERE mandate_id = ? AND status IN ('queued','running','interrupted','waiting_budget')").all(id);
     for (const task of affected) event(task.id, 'mandate_revoked', '用户签名授权已撤销；后续新请求将被拒绝。', {
       mandateId: id, revocationEpoch: verified.message.revocationEpoch, revocationHash: verified.revocationHash,
     });
@@ -244,6 +316,8 @@ export function createEngine({
   }
 
   // A restart does not imply that an in-flight payment failed. Keep reservations.
+  db.prepare(`UPDATE requests SET status='unknown' WHERE status IN ('admitted','paying')
+    AND task_id IN (SELECT id FROM tasks WHERE status='waiting_budget')`).run();
   const interrupted = db.prepare("SELECT id FROM tasks WHERE status IN ('queued','running')").all();
   for (const row of interrupted) {
     db.prepare("UPDATE tasks SET status = 'interrupted', error = ? WHERE id = ?")
@@ -298,6 +372,7 @@ export function createEngine({
     if (agentMode !== 'scripted' && workload !== 'assets')
       throw fail('真实 LLM 目前只支持 3 资产负载；小时 K 线请使用确定性脚本。', 'VALIDATION');
     if (settlementMode === 'base-sepolia' && !livePurchase) throw fail('尚未配置 Base Sepolia 支付适配器。', 'NOT_CONFIGURED');
+    if (settlementMode !== 'simulated' && isStressScenario(scenario)) throw fail('新增压力场景仅支持本地模拟结算。', 'VALIDATION');
     if (settlementMode === 'base-sepolia' && strategy !== 'controlled')
       throw fail('真实测试网仅允许完整控制器；放宽预算与撤销限制的对照策略请使用模拟结算。', 'VALIDATION');
     if (agentMode !== 'scripted' && scenario !== 'normal')
@@ -393,20 +468,41 @@ export function createEngine({
     return { id, asset: id, hour: null };
   }
 
-  function acknowledgePayment(taskId, requestId, payment) {
+  function releaseReservation(taskId, requestId, reason = 'unpaid') {
+    const request = db.prepare('SELECT reserved,logical_id FROM requests WHERE id = ?').get(requestId);
+    if (!request?.reserved) return 0;
+    db.prepare('UPDATE tasks SET reserved = reserved - ? WHERE id = ?').run(request.reserved, taskId);
+    db.prepare('UPDATE requests SET reserved = 0 WHERE id = ?').run(requestId);
+    event(taskId, 'reservation_closed', reason === 'settled' ? '原预留转为已支出。' : '原预留已释放。', {
+      logicalId:request.logical_id, amountMicros:request.reserved, reason,
+    });
+    return request.reserved;
+  }
+
+  function creditPayment(taskId, requestId, payment) {
+    const receipt = db.prepare('INSERT OR IGNORE INTO client_receipts(payment_id,task_id,amount) VALUES(?,?,?)')
+      .run(payment.id, taskId, payment.amount);
+    if (receipt.changes) db.prepare('UPDATE tasks SET spent = spent + ? WHERE id = ?').run(payment.amount, taskId);
+    releaseReservation(taskId, requestId, 'settled');
+  }
+
+  function acknowledgePayment(taskId, requestId, payment, deliveryEvidence) {
     transaction(() => {
-      const receipt = db.prepare('INSERT OR IGNORE INTO client_receipts(payment_id,task_id,amount) VALUES(?,?,?)')
-        .run(payment.id, taskId, payment.amount);
-      if (receipt.changes) db.prepare('UPDATE tasks SET spent = spent + ? WHERE id = ?').run(payment.amount, taskId);
-      const request = db.prepare('SELECT reserved FROM requests WHERE id = ?').get(requestId);
-      if (request.reserved) {
-        db.prepare('UPDATE tasks SET reserved = reserved - ? WHERE id = ?').run(request.reserved, taskId);
-        db.prepare('UPDATE requests SET reserved = 0 WHERE id = ?').run(requestId);
-      }
-      db.prepare("UPDATE requests SET status = 'completed', data = ? WHERE id = ?").run(payment.data, requestId);
+      creditPayment(taskId, requestId, payment);
+      db.prepare("UPDATE requests SET status = 'completed', data = ?, delivery_evidence = COALESCE(?, delivery_evidence) WHERE id = ?")
+        .run(payment.data, deliveryEvidence ? JSON.stringify(deliveryEvidence) : null, requestId);
     });
     event(taskId, 'delivered', `${payment.asset} 数据已返回，客户端确认这笔付款。`, { paymentId: payment.id, amountMicros: payment.amount });
     return parse(payment.data);
+  }
+
+  function markDeliveryDispute(taskId, request, error) {
+    if (!error.deliveryEvidence) return;
+    db.prepare('UPDATE requests SET delivery_evidence=?, settlement_hint=COALESCE(?,settlement_hint) WHERE id=?')
+      .run(JSON.stringify(error.deliveryEvidence), error.transactionHash ?? null, request.id);
+    event(taskId, 'delivery_dispute_opened', `${request.asset} 交付证据不齐，暂不确认交付。`, {
+      logicalId: request.logical_id, reason: error.deliveryEvidence.reason,
+    });
   }
 
   function makeRequest(taskId, unit, input) {
@@ -434,8 +530,17 @@ export function createEngine({
       throw fail('服务报价与本地预算预留不一致；停止后续付款并核对交易。', 'PAYMENT_OUTCOME_UNKNOWN', { preserveReservation: true });
     return transaction(() => {
       const existing = db.prepare('SELECT * FROM merchant_payments WHERE id = ?').get(request.logical_id);
-      if (existing) return existing;
-      const settledSeq = event(taskId, 'settled', `${request.asset} 已取得 x402 结算回执。`, {
+      if (existing) {
+        if (result.transactionHash && existing.tx_hash && result.transactionHash.toLowerCase() !== existing.tx_hash.toLowerCase())
+          throw fail('返回结果与已核验交易不匹配。', 'PAYMENT_OUTCOME_UNKNOWN', { preserveReservation: true });
+        if (result.data && !parse(existing.data)) {
+          db.prepare('UPDATE merchant_payments SET data=? WHERE id=?').run(JSON.stringify(result.data), existing.id);
+          return { ...existing, data: JSON.stringify(result.data) };
+        }
+        return existing;
+      }
+      const message = result.chainVerified ? '已通过最终确认区块对账。' : '已取得 x402 结算回执。';
+      const settledSeq = event(taskId, 'settled', `${request.asset} ${message}`, {
         paymentId: request.logical_id, authorizationId: result.paymentId, amountMicros,
         transactionHash: result.transactionHash ?? null, simulated: false, nonce: result.nonce ?? null,
         evidenceSource: 'local_known_receipt', chainVerified: result.chainVerified === true,
@@ -444,7 +549,7 @@ export function createEngine({
         id,task_id,logical_id,asset,unit_id,amount,settled_at,settled_seq,admitted_seq,simulated,tx_hash,nonce,data,
         mandate_hash,principal,agent_id,mandate_epoch
       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(request.logical_id, taskId, request.logical_id, request.asset, request.unit_id,
-          amountMicros, now(), settledSeq, request.admitted_seq, 0, result.transactionHash ?? null, result.nonce ?? null, JSON.stringify(result.data),
+          amountMicros, now(), settledSeq, request.admitted_seq, 0, result.transactionHash ?? null, result.nonce ?? null, JSON.stringify(result.data ?? null),
           request.mandate_hash ?? null, request.principal ?? null, request.agent_id ?? null, request.mandate_epoch ?? null);
       return db.prepare('SELECT * FROM merchant_payments WHERE id = ?').get(request.logical_id);
     });
@@ -495,14 +600,15 @@ export function createEngine({
       try {
         const result = await livePurchase({ taskId, logicalId: request.logical_id, paymentId: request.logical_id,
           asset: request.asset, unit: request.unit_id ?? request.asset, resourcePath: request.resource_path,
-          amountMicros: request.amount, recoveryOnly: true, onEvent: liveEvents(taskId) });
+          amountMicros: request.amount, snapshotId: parse(requireRow(taskId).input).snapshotId, recoveryOnly: true, onEvent: liveEvents(taskId) });
         if (closed) throw fail('实验引擎已关闭。', 'CLOSED');
         const payment = recordLivePayment(taskId, request, result);
-        const data = acknowledgePayment(taskId, request.id, payment);
+        const data = acknowledgePayment(taskId, request.id, payment, result.deliveryEvidence);
         event(taskId, 'recovery_success', `${request.asset} 已恢复原请求结果。`, { logicalId: request.logical_id, mode: manual ? 'manual' : 'auto' });
         return data;
       } catch (error) {
         if (closed) throw error;
+        markDeliveryDispute(taskId, request, error);
         // Recovery cannot prove the old authorization was never submitted. Even
         // missing configuration/storage must preserve the original reservation.
         db.prepare("UPDATE requests SET status = 'unknown' WHERE id = ?").run(request.id);
@@ -519,7 +625,7 @@ export function createEngine({
   }
 
   function shouldInjectFault(input, unit) {
-    if (!['lost_response', 'timeout_after_payment'].includes(input.scenario)) return false;
+    if (!['lost_response', 'timeout_after_payment', 'stress_network_drop', 'stress_partial_response', 'stress_invalid_receipt'].includes(input.scenario)) return false;
     if (input.faultRate !== null && input.faultRate !== undefined) {
       // Seed by unit only, so every strategy arm in one comparison sees the same faults.
       return faultUniform(input.faultSeed, unit.id) < input.faultRate;
@@ -540,8 +646,10 @@ export function createEngine({
     const deduplicate = input.strategy !== 'baseline';
     const paymentId = deduplicate ? request.logical_id : randomUUID();
     const price = request.amount;
+    if (request.status === 'expired_unpaid' || request.status === 'disputed')
+      throw fail('原请求已过期或存在交付争议，已停止签发新付款。', 'POLICY_BLOCKED');
     const cached = deduplicate ? db.prepare('SELECT * FROM merchant_payments WHERE id = ?').get(paymentId) : null;
-    if (cached) {
+    if (cached && parse(cached.data)) {
       event(taskId, 'cache_hit', `${unit.id} 使用原逻辑请求取回已付款结果，没有新付款。`, { paymentId });
       await delay(stepDelayMs / 3);
       if (closed) throw fail('实验引擎已关闭。', 'CLOSED');
@@ -564,10 +672,19 @@ export function createEngine({
         return;
       }
       // The baseline keeps a per-payment limit; only controlled has an aggregate cap.
+      const dayStart = now().slice(0, 10) + 'T00:00:00.000Z';
+      if (hardControlled && current.created_at < dayStart && request.status === 'waiting_budget') {
+        db.prepare("UPDATE requests SET status='blocked' WHERE id=?").run(request.id);
+        event(taskId, 'blocked_daily_cap', `${unit.id} 的等待队列已跨 UTC 计费日，需要新建任务。`);
+        return;
+      }
       const available = hardControlled ? current.budget - current.spent - current.reserved : current.budget;
       if (available < price) {
-        db.prepare("UPDATE requests SET status = 'blocked' WHERE id = ?").run(request.id);
-        event(taskId, 'blocked_budget', `${unit.id} 被拒绝：可用任务预算不足。`, { unit: unit.id, availableMicros: available, amountMicros: price });
+        const canWait = hardControlled && current.budget - current.spent >= price && current.reserved > 0;
+        db.prepare('UPDATE requests SET status = ? WHERE id = ?').run(canWait ? 'waiting_budget' : 'blocked', request.id);
+        if (request.status !== 'waiting_budget' || !canWait) event(taskId, canWait ? 'waiting_budget' : 'blocked_budget',
+          canWait ? `${unit.id} 等待其他请求释放预算。` : `${unit.id} 被拒绝：可用任务预算不足。`,
+          { unit: unit.id, logicalId: request.logical_id, availableMicros: available, amountMicros: price });
         return;
       }
       if (hardControlled && price > input.perTxCapMicros) {
@@ -576,8 +693,7 @@ export function createEngine({
         return;
       }
       if (hardControlled) {
-        const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
-        const committed = dailyCommitted(input.mandateId, dayStart.toISOString());
+        const committed = dailyCommitted(input.mandateId, dayStart);
         if (committed + price > input.dailyCapMicros) {
           db.prepare("UPDATE requests SET status = 'blocked' WHERE id = ?").run(request.id);
           event(taskId, 'blocked_daily_cap', `${unit.id} 被拒绝：超过 mandate 当日限额。`, {
@@ -596,7 +712,11 @@ export function createEngine({
         db.prepare('UPDATE requests SET reserved = ? WHERE id = ?').run(price, request.id);
       }
     });
-    if (!admittedSeq) throw fail('请求被任务预算或撤销策略阻止。', 'POLICY_BLOCKED');
+    if (!admittedSeq) {
+      if (db.prepare('SELECT status FROM requests WHERE id=?').get(request.id)?.status === 'waiting_budget')
+        throw fail('请求正在等待可用预算。', 'WAITING_BUDGET');
+      throw fail('请求被任务预算或撤销策略阻止。', 'POLICY_BLOCKED');
+    }
     event(taskId, input.settlementMode === 'simulated' ? 'payment_required_simulated' : 'payment_required',
       input.settlementMode === 'simulated' ? `${unit.id} 模拟付费服务要求支付 ${money(price)}。` : `${unit.id} 开始调用真实 x402 付费 API。`, { simulated: input.settlementMode === 'simulated' });
     await delay(stepDelayMs);
@@ -611,11 +731,11 @@ export function createEngine({
         const fault = shouldInjectFault(input, unit) && !faulted.has(`${taskId}:${unit.id}`) ? input.scenario : undefined;
         if (fault) faulted.add(`${taskId}:${unit.id}`);
         const result = await livePurchase({ taskId, logicalId: request.logical_id, paymentId, asset: unit.asset, unit: unit.id,
-          resourcePath: request.resource_path, amountMicros: price, recoveryOnly: false, fault, onEvent: liveEvents(taskId) });
+          resourcePath: request.resource_path, amountMicros: price, snapshotId: input.snapshotId, recoveryOnly: false, fault, onEvent: liveEvents(taskId) });
         if (closed) throw fail('实验引擎已关闭。', 'CLOSED');
         nonce = result.nonce ?? null;
         const payment = recordLivePayment(taskId, { ...request, admitted_seq: admittedSeq }, result);
-        return acknowledgePayment(taskId, request.id, payment);
+        return acknowledgePayment(taskId, request.id, payment, result.deliveryEvidence);
       } else {
         data = getUnitSnapshot(unit, { env });
       }
@@ -634,6 +754,16 @@ export function createEngine({
       // Fault boundary is after durable merchant settlement, before buyer acknowledgement.
       if (shouldInjectFault(input, unit) && !faulted.has(`${taskId}:${unit.id}`)) {
         faulted.add(`${taskId}:${unit.id}`);
+        if (['stress_partial_response', 'stress_invalid_receipt'].includes(input.scenario)) {
+          const dataValid = input.scenario !== 'stress_partial_response';
+          transaction(() => {
+            creditPayment(taskId, request.id, payment);
+            db.prepare("UPDATE requests SET status='disputed' WHERE id=?").run(request.id);
+            markDeliveryDispute(taskId, request, { deliveryEvidence: { simulated:true, verified:false, dataValid,
+              receiptValid:!dataValid, bindingValid:false, reason:dataValid ? 'invalid_or_missing_receipt' : 'invalid_data' } });
+          });
+          throw fail('模拟付款已记账，交付证据校验未通过。', 'SIMULATED_DELIVERY_DISPUTE');
+        }
         if (input.scenario === 'timeout_after_payment') await delay(stepDelayMs * 2);
         if (closed) throw fail('实验引擎已关闭。', 'CLOSED');
         db.prepare("UPDATE requests SET status = 'unknown' WHERE id = ?").run(request.id);
@@ -645,18 +775,15 @@ export function createEngine({
       return acknowledgePayment(taskId, request.id, payment);
     } catch (error) {
       if (closed) throw error;
-      if (error.code === 'SIMULATED_RESPONSE_LOST') throw error;
+      if (['SIMULATED_RESPONSE_LOST', 'SIMULATED_DELIVERY_DISPUTE'].includes(error.code)) throw error;
       const uncertain = error.preserveReservation || error.code === 'PAYMENT_OUTCOME_UNKNOWN';
       // Adapter errors are treated as unknown unless explicitly proven not submitted.
       const knownFailure = error.code === 'PAYMENT_NOT_SUBMITTED' || error.code === 'NOT_CONFIGURED';
       const preserve = uncertain || (input.settlementMode === 'base-sepolia' && !knownFailure);
       transaction(() => {
         db.prepare('UPDATE requests SET status = ? WHERE id = ?').run(preserve ? 'unknown' : 'failed', request.id);
-        if (!preserve) {
-          const current = db.prepare('SELECT reserved FROM requests WHERE id = ?').get(request.id);
-          db.prepare('UPDATE tasks SET reserved = reserved - ? WHERE id = ?').run(current.reserved, taskId);
-          db.prepare('UPDATE requests SET reserved = 0 WHERE id = ?').run(request.id);
-        }
+        if (!preserve) releaseReservation(taskId, request.id);
+        markDeliveryDispute(taskId, request, error);
         event(taskId, preserve ? 'payment_unknown' : 'payment_failed', preserve ? `${unit.id} 付款结果未知，保留预留，不重新签名。` : `${unit.id} 付款未成功：${error.message}`, { code: error.code ?? 'ADAPTER_ERROR' });
       });
       throw error;
@@ -683,7 +810,7 @@ export function createEngine({
     event(taskId, 'tool_call', `Agent 调用 get_market_data(${unit.id})。`, { tool: 'get_market_data', unit: unit.id, asset: unit.asset });
     try { return await buyOnce(taskId, unit); }
     catch (error) {
-      if (error.code === 'PAYMENT_OUTCOME_UNKNOWN' && input.settlementMode === 'base-sepolia') {
+      if (error.code === 'PAYMENT_OUTCOME_UNKNOWN' && input.settlementMode === 'base-sepolia' && (!error.deliveryEvidence || error.retryOriginal)) {
         const request = db.prepare('SELECT id FROM requests WHERE task_id = ? AND unit_id = ?').get(taskId, unit.id);
         return recoverLiveRequest(taskId, request.id);
       }
@@ -699,6 +826,47 @@ export function createEngine({
     return { summary: summary || summarizeUnits(assets), assets };
   }
 
+  async function drainBudgetQueue(taskId) {
+    if (closed || draining.has(taskId)) return;
+    draining.add(taskId);
+    try {
+      const spec = parse(requireRow(taskId).input);
+      const waiting = db.prepare("SELECT unit_id,asset,amount FROM requests WHERE task_id=? AND status='waiting_budget' ORDER BY rowid").all(taskId);
+      for (const item of waiting) {
+        if (closed) return;
+        const task = requireRow(taskId);
+        const mandate = getMandateRow(task.mandate_id);
+        if (!task.revoked_at && !mandate?.revoked_at && (!mandate?.expires_at || mandate.expires_at > now())
+          && task.created_at.slice(0, 10) === now().slice(0, 10) && task.budget - task.spent >= item.amount
+          && task.budget - task.spent - task.reserved < item.amount) break;
+        try { await buyOnce(taskId, unitFrom(spec, item.unit_id ?? item.asset)); }
+        catch (error) {
+          if (error.code === 'WAITING_BUDGET') break;
+          // The request's payment or admission path already records the outcome.
+        }
+      }
+    } finally { draining.delete(taskId); }
+  }
+
+  function queuedCount(taskId) {
+    return db.prepare("SELECT count(*) AS count FROM requests WHERE task_id=? AND status='waiting_budget'").get(taskId).count;
+  }
+
+  async function resumeBudgetQueue(taskId) {
+    if (closed || running.has(taskId) || recovering.has(taskId) || draining.has(taskId)) return;
+    if (requireRow(taskId).status !== 'waiting_budget') return;
+    await drainBudgetQueue(taskId);
+    if (closed) return;
+    const row = requireRow(taskId);
+    const result = resultFromRequests(taskId);
+    const complete = result.assets.length === parse(row.input).units.length;
+    const status = row.revoked_at ? 'revoked' : queuedCount(taskId) ? 'waiting_budget'
+      : complete ? 'completed' : result.assets.length ? 'partial' : 'failed';
+    db.prepare('UPDATE tasks SET status=?, result=?, error=? WHERE id=?')
+      .run(status, JSON.stringify(result), status === 'waiting_budget' ? '部分请求正在等待可用预算。' : complete || row.revoked_at ? null : '部分数据未交付，请查看审计记录。', taskId);
+    if (status !== 'waiting_budget') event(taskId, 'finished', `预算队列处理结束：取得 ${result.assets.length} 份数据。`, { status });
+  }
+
   async function runTask(id) {
     const input = parse(requireRow(id).input);
     const units = input.units.map(unitId => input.workload === 'hours'
@@ -709,7 +877,7 @@ export function createEngine({
     const errors = [];
     const safely = async unit => {
       try { return await getMarketData(id, unit); }
-      catch (error) { errors.push(error); return null; }
+      catch (error) { if (error.code !== 'WAITING_BUDGET') errors.push(error); return null; }
     };
     let agentSummary;
     try {
@@ -718,6 +886,11 @@ export function createEngine({
       if (input.agentMode !== 'scripted') {
         const result = await agentRunner({ agentMode: input.agentMode, prompt: input.prompt, assets: input.assets,
           getMarketData: value => getMarketData(id, value),
+          onModelUsage: call => {
+            if (closed) return;
+            const detail = modelFeeEntry(call, modelRates);
+            saveFeeEntry.run(id, 'model_call', String(call.round), now(), JSON.stringify(detail));
+          },
           onEvent: (...args) => {
             if (closed) return;
             const value = args[0];
@@ -729,6 +902,10 @@ export function createEngine({
       } else if (input.scenario === 'concurrent') {
         event(id, 'parallel', '同时发起全部数据请求，检验累计预算的并发保护。');
         await Promise.all(units.map(safely));
+      } else if (input.scenario === 'stress_duplicate_retry') {
+        event(id, 'duplicate_injected', `同时提交四次 ${units[0].id} 请求，逻辑任务相同。`);
+        await Promise.all(Array.from({length:4}, () => safely(units[0])));
+        for (const unit of units.slice(1)) await safely(unit);
       } else if (input.scenario === 'duplicate') {
         if (input.workload === 'hours') {
           for (const unit of units) { if (closed) return; await safely(unit); await safely(unit); }
@@ -755,12 +932,15 @@ export function createEngine({
         for (const unit of units) { if (closed) return; await safely(unit); await delay(stepDelayMs / 2); }
       }
       if (closed) return;
+      await drainBudgetQueue(id);
+      if (closed) return;
       const result = resultFromRequests(id, agentSummary);
       const row = requireRow(id);
-      const status = row.revoked_at ? 'revoked' : result.assets.length === units.length ? 'completed' : result.assets.length ? 'partial' : 'failed';
+      const status = row.revoked_at ? 'revoked' : queuedCount(id) ? 'waiting_budget'
+        : result.assets.length === units.length ? 'completed' : result.assets.length ? 'partial' : 'failed';
       db.prepare('UPDATE tasks SET status = ?, result = ?, error = ? WHERE id = ?')
         .run(status, JSON.stringify(result), errors.length ? [...new Set(errors.map(e => e.message))].join('；') : null, id);
-      event(id, 'finished', `任务结束：取得 ${result.assets.length}/${units.length} 份数据。`, { status });
+      if (status !== 'waiting_budget') event(id, 'finished', `任务结束：取得 ${result.assets.length}/${units.length} 份数据。`, { status });
     } catch (error) {
       if (closed) return;
       const result = resultFromRequests(id);
@@ -812,10 +992,18 @@ export function createEngine({
     const row = requireRow(id);
     const input = parse(row.input);
     const rawRequests = db.prepare('SELECT * FROM requests WHERE task_id = ? ORDER BY rowid').all(id);
+    const credited = new Set(db.prepare(`SELECT p.logical_id FROM merchant_payments p JOIN client_receipts c
+      ON c.payment_id=p.id WHERE p.task_id=?`).all(id).map(r => r.logical_id));
     const requests = rawRequests.map(r => ({
       id: r.id, logicalId: r.logical_id, asset: r.asset, unitId: r.unit_id ?? r.asset, resourcePath: r.resource_path,
       status: r.status, attempts: r.attempts, amountMicros: r.amount, reservedMicros: r.reserved, data: parse(r.data),
       admittedSequence: r.admitted_seq, probeUsed: r.probe_used === 1, probeTransactionHash: r.probe_tx ?? undefined,
+      finalityEvidence: parse(r.finality_evidence),
+      deliveryEvidence: parse(r.delivery_evidence),
+      paymentStatus: credited.has(r.logical_id) ? 'settled' : r.status === 'expired_unpaid' ? 'expired_unpaid'
+        : r.status === 'unknown' ? 'payment_unknown' : r.reserved ? 'reserved' : 'unpaid',
+      deliveryStatus: r.status === 'completed' ? (parse(r.delivery_evidence)?.verified ? 'verified' : 'legacy_or_simulated')
+        : r.status === 'expired_unpaid' ? 'not_delivered' : r.delivery_evidence ? 'disputed' : 'unconfirmed',
       mandateHash: r.mandate_hash ?? undefined, principal: r.principal ?? undefined,
       agentId: r.agent_id ?? undefined, mandateEpoch: r.mandate_epoch ?? undefined,
     }));
@@ -857,7 +1045,12 @@ export function createEngine({
       // Compatibility aliases for reports produced before the metric split.
       manualInterventions: actualManualActions,
       humanInterventions: human.total, humanInterventionBreakdown: human,
-      unknownPayments: requests.filter(r => r.status === 'unknown').length,
+      unknownPayments: requests.filter(r => r.paymentStatus === 'payment_unknown').length,
+      waitingRequests: requests.filter(r => r.status === 'waiting_budget').length,
+      deliveryDisputes: requests.filter(r => r.deliveryStatus === 'disputed').length,
+      expiredUnpaid: requests.filter(r => r.status === 'expired_unpaid').length,
+      releasedReservationMicros: events.filter(e => e.type === 'reservation_closed' && e.details?.reason === 'expired_unpaid')
+        .reduce((sum, event) => sum + event.details.amountMicros, 0),
       recoveryAttempts: events.filter(e => e.type === 'recovery_started').length,
       recoverySuccesses: events.filter(e => e.type === 'recovery_success').length,
       authorizationProbes: events.filter(e => e.type === 'authorization_state_checked').length,
@@ -877,7 +1070,8 @@ export function createEngine({
     return { id, ...input, spentMicros: row.spent, reservedMicros: row.reserved, status: row.status,
       createdAt: row.created_at, revokedAt: row.revoked_at, result: parse(row.result), error: row.error,
       authorization, events, requests, payments, metrics,
-      reconciliationWarning: input.settlementMode === 'simulated' ? null : '测试网对账仅覆盖本地已知回执，未独立查询商户账本或链上未知交易；账本差额为零不代表未知付款已排除。' };
+      reconciliationWarning: input.settlementMode === 'simulated' || !metrics.unknownPayments ? null
+        : '仍有付款缺少最终确认的链上证据。这部分预算继续预留，可在请求审计查看。' };
   }
 
   function listTasks() {
@@ -887,13 +1081,86 @@ export function createEngine({
   function revokeTask(id) {
     const row = requireRow(id);
     if (row.revoked_at) return getTask(id);
-    if (!['queued', 'running', 'interrupted'].includes(row.status)) throw fail('该任务已结束，无需撤销。', 'TASK_FINISHED');
+    if (!['queued', 'running', 'interrupted', 'waiting_budget'].includes(row.status)) throw fail('该任务已结束，无需撤销。', 'TASK_FINISHED');
     transaction(() => {
       const seq = event(id, 'revoked', '任务授权已撤销。完整控制策略会拒绝新付款，已获准的付款仍可能完成。');
       db.prepare('UPDATE tasks SET revoked_at = ?, revoke_seq = ? WHERE id = ?').run(now(), seq, id);
+      if (parse(row.input).strategy === 'controlled') {
+        db.prepare("UPDATE requests SET status='blocked' WHERE task_id=? AND status='waiting_budget'").run(id);
+        if (row.status === 'waiting_budget') db.prepare("UPDATE tasks SET status='revoked' WHERE id=?").run(id);
+      }
     });
     return getTask(id);
   }
+
+  async function resolveFinality(taskId, request) {
+    if (!liveFinalityProbe || checking.has(request.id) || inFlight.has(request.logical_id)) return;
+    checking.add(request.id);
+    try {
+      db.prepare('UPDATE requests SET probe_at=? WHERE id=?').run(now(), request.id);
+      const evidence = await liveFinalityProbe({
+        taskId, logicalId:request.logical_id, paymentId:request.logical_id, transactionHint:request.settlement_hint,
+      });
+      if (closed || inFlight.has(request.logical_id)) return;
+      const current = db.prepare('SELECT * FROM requests WHERE id=?').get(request.id);
+      if (current?.status !== 'unknown' || !current.reserved) return;
+      if (evidence?.outcome === 'settled' && evidence.transfer?.verified && evidence.amountMicros === current.amount) {
+        const payment = recordLivePayment(taskId, current, {
+          amountMicros:current.amount, transactionHash:evidence.transactionHash, nonce:evidence.nonce, paymentId:evidence.paymentId, chainVerified:true,
+        });
+        transaction(() => {
+          creditPayment(taskId, current.id, payment);
+          db.prepare('UPDATE requests SET probe_used=1,probe_tx=?,finality_evidence=? WHERE id=?')
+            .run(evidence.transactionHash, JSON.stringify(evidence), current.id);
+          if (!current.delivery_evidence) markDeliveryDispute(taskId, current, {
+            transactionHash:evidence.transactionHash, deliveryEvidence:{ verified:false, dataValid:false, receiptValid:false, bindingValid:false, reason:'settled_delivery_unconfirmed' },
+          });
+          event(taskId, 'late_settlement_confirmed', `${current.asset} 原付款已在链上最终确认；数据交付仍需原请求证明。`,
+            {logicalId:current.logical_id, transactionHash:evidence.transactionHash});
+        });
+      } else if (evidence?.outcome === 'expired_unpaid' && evidence.used === false && evidence.amountMicros === current.amount
+        && evidence.finalizedBlock?.timestamp >= evidence.validBefore) {
+        transaction(() => {
+          if (db.prepare('SELECT id FROM merchant_payments WHERE id=?').get(current.logical_id)) return;
+          releaseReservation(taskId, current.id, 'expired_unpaid');
+          db.prepare("UPDATE requests SET status='expired_unpaid',finality_evidence=? WHERE id=?").run(JSON.stringify(evidence), current.id);
+          event(taskId, 'authorization_expired_unpaid', `${current.asset} 原授权已过期且最终确认未使用，释放预算。`,
+            {logicalId:current.logical_id, finalizedBlock:evidence.finalizedBlock, validBefore:evidence.validBefore});
+        });
+      }
+    } catch {
+      if (!closed) event(taskId, 'finality_probe_failed', '暂时无法取得可靠的链上证据，保留原预算预留。', {logicalId:request.logical_id});
+    } finally { checking.delete(request.id); }
+  }
+
+  let autoReconcileRunning = false;
+  async function reconcilePendingPayments() {
+    if (closed || autoReconcileRunning || !liveFinalityProbe) return;
+    autoReconcileRunning = true;
+    try {
+      const due = new Date(Date.now() - Math.max(0, autoReconcileIntervalMs)).toISOString();
+      const candidates = db.prepare(`SELECT r.* FROM requests r JOIN tasks t ON t.id=r.task_id
+        WHERE r.status='unknown' AND r.reserved>0 AND (r.probe_at IS NULL OR r.probe_at<=?)
+        ORDER BY r.probe_at, r.rowid LIMIT 8`).all(due);
+      const tasks = new Set();
+      for (const request of candidates) {
+        if (closed) return;
+        if (running.has(request.task_id) || recovering.has(request.task_id)) continue;
+        await resolveFinality(request.task_id, request);
+        tasks.add(request.task_id);
+      }
+      if (closed) return;
+      for (const row of db.prepare("SELECT id FROM tasks WHERE status='waiting_budget' ORDER BY rowid LIMIT 8").all()) tasks.add(row.id);
+      for (const id of tasks) {
+        if (closed) return;
+        await resumeBudgetQueue(id);
+      }
+    } finally { autoReconcileRunning = false; }
+  }
+  const reconcileTimer = liveFinalityProbe && autoReconcileIntervalMs > 0
+    ? setInterval(() => { void reconcilePendingPayments().catch(() => {}); }, Math.max(1000, autoReconcileIntervalMs))
+    : null;
+  reconcileTimer?.unref();
 
   async function reconcileTask(id) {
     const row = requireRow(id);
@@ -914,7 +1181,14 @@ export function createEngine({
       db.prepare('UPDATE tasks SET spent = ? WHERE id = ?').run(total, id);
       event(id, 'reconciled', simulated ? '已按独立模拟商户账本对账；已结算付款计入支出，未确认付款继续保留预留。' : '已按已知支付回执对账；随后探测未知请求的链上授权状态。', { beforeMicros: before, afterMicros: total, source: simulated ? 'merchant_ledger' : 'known_receipts_plus_authorization_probe' });
     });
-    if (!simulated && liveProbe) {
+    if (!simulated && liveFinalityProbe) {
+      const unknowns = db.prepare("SELECT * FROM requests WHERE task_id=? AND status='unknown' AND reserved>0").all(id);
+      for (const request of unknowns) {
+        if (closed) throw fail('实验引擎已关闭。', 'CLOSED');
+        await resolveFinality(id, request);
+      }
+      await resumeBudgetQueue(id);
+    } else if (!simulated && liveProbe) {
       const discovered = [];
       const unknowns = db.prepare("SELECT * FROM requests WHERE task_id = ? AND status = 'unknown' ORDER BY rowid").all(id);
       for (const request of unknowns) {
@@ -968,7 +1242,7 @@ export function createEngine({
       const input = parse(current.input);
       const result = resultFromRequests(id);
       const complete = result.assets.length === input.units.length;
-      const status = current.revoked_at ? 'revoked' : complete ? 'completed' : result.assets.length ? 'partial' : 'failed';
+      const status = current.revoked_at ? 'revoked' : queuedCount(id) ? 'waiting_budget' : complete ? 'completed' : result.assets.length ? 'partial' : 'failed';
       const error = errors.length ? [...new Set(errors)].join('；') : complete ? null : `${input.units.length - result.assets.length} 份数据仍未交付；恢复只处理已有未知付款，不新增授权。`;
       db.prepare('UPDATE tasks SET status = ?, result = ?, error = ? WHERE id = ?').run(status, JSON.stringify(result), error, id);
       event(id, 'finished', `恢复结束：取得 ${result.assets.length}/${input.units.length} 份数据。`, { status, recovery: true, unresolved: errors.length });
@@ -1001,11 +1275,13 @@ export function createEngine({
   function close() {
     if (closed) return;
     closed = true;
+    clearInterval(reconcileTimer);
     db.close();
   }
 
   return {
     createTask, listTasks, getTask, revokeTask, reconcileTask, recoverTask,
+    getTaskFees, recordNetworkFees, reconcilePendingPayments,
     registerMandate, getMandate, listMandates, revokeMandate,
     runComparison, listComparisons, waitForTask, close,
   };
