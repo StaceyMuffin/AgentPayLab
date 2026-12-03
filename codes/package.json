@@ -15,6 +15,8 @@
     "benchmark:hours": "node scripts/benchmark.js --workload hours",
     "merchant": "node --env-file-if-exists=.env server/live-merchant.js",
     "agent:check": "node scripts/agent-acceptance.js",
+    "feedback:check": "node scripts/feedback-acceptance.js",
+    "receipt:verify": "node scripts/verify-delivery.js",
     "live:check": "node --env-file-if-exists=.env scripts/live-smoke.js",
     "live:acceptance": "node --env-file-if-exists=.env scripts/live-acceptance.js",
     "scan:transfers": "node --env-file-if-exists=.env scripts/scan-transfers.js",

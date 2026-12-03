@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentpay:delivery:v1",
+  "title": "AgentPay Delivery v1 signed receipt",
+  "type": "object",
+  "required": [
+    "schema",
+    "paymentId",
+    "resourceUrl",
+    "amountMicros",
+    "transaction",
+    "dataHash",
+    "payer",
+    "payTo",
+    "asset",
+    "signature"
+  ],
+  "properties": {
+    "schema": {
+      "const": "agentpay.delivery.v1"
+    },
+    "paymentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resourceUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "amountMicros": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "transaction": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "dataHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "payer": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{40}$"
+    },
+    "payTo": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{40}$"
+    },
+    "asset": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{40}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    }
+  },
+  "additionalProperties": false
+}

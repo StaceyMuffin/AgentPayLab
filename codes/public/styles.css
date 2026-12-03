@@ -176,3 +176,7 @@
 .audit-fields .audit-hash{grid-column:1/-1}
 .audit-request>p{padding:0 14px 12px;margin:0;font-size:14px;color:#4e634e}
 @media(max-width:480px){.audit-fields{grid-template-columns:1fr}.audit-request summary>span{margin-inline-start:8px}}
+
+#authorization-audit { overflow-x: auto; margin-block: 1rem; }
+#authorization-audit table { width: 100%; border-collapse: collapse; }
+#authorization-audit th, #authorization-audit td { padding: .65rem; text-align: left; overflow-wrap: anywhere; }

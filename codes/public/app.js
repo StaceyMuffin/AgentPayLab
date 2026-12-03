@@ -190,7 +190,7 @@ function handleModes() {
 function mandateCompatible(mandate) {
   const live = $('#settlement-mode').value === 'base-sepolia';
   const agentId = `agentpay:${$('#agent-mode').value}`;
-  if (!mandate?.verified || mandate.revokedAt || mandate.agentId !== agentId) return false;
+  if (!mandate?.verified || mandate.effectiveRevoked || mandate.revokedAt || mandate.agentId !== agentId) return false;
   if (live) return mandate.network === 'eip155:84532'
     && mandate.asset?.toLowerCase() === state.config?.wallet?.token?.toLowerCase()
     && mandate.payTo?.toLowerCase() === state.config?.wallet?.payTo?.toLowerCase();
@@ -434,6 +434,7 @@ function renderTask() {
   $('.task-actions').hidden = !task;
   if (state.view !== 'agent') $('#environment-label').textContent = task ? `${task.settlementMode === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${source}` : `${$('#settlement-mode')?.value === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${currentWorkload() === 'hours' ? '冻结 Binance 快照' : '合成快照'}`;
   updateButtons();
+  renderAuthorizationAudit();
   renderPipeline(task);
   renderTab();
   renderResult();
@@ -777,3 +778,21 @@ $('#refresh-config').addEventListener('click', async () => { const button = $('#
 window.addEventListener('hashchange', updateView);
 window.addEventListener('beforeunload', stopPolling);
 initialize();
+
+function renderAuthorizationAudit() {
+  const chain = state.task?.authorization?.chain || [];
+  $('#authorization-chain').innerHTML = chain.length ? `<table><thead><tr><th>授权 / 父级</th><th>受托地址</th><th>累计上限</th><th>分配给下级</th><th>累计支出</th><th>在途预留</th><th>状态</th></tr></thead><tbody>${[...chain].reverse().map(item => `<tr><td>${esc(item.id)} / ${esc(item.hierarchy?.parentId || '用户授权')}</td><td>${esc(item.hierarchy?.delegate || item.agentId)}</td><td>${item.budget ? money(item.budget.capMicros) : '单层授权'}</td><td>${money(item.budget?.allocatedMicros)}</td><td>${money(item.budget?.spentMicros)}</td><td>${money(item.budget?.reservedMicros)}</td><td>${item.effectiveRevoked ? '已撤销' : '有效期截止 '+esc(item.expiresAt || '')}</td></tr>`).join('')}</tbody></table>` : '<p>选择已导入签名授权的任务后查看授权链。</p>';
+  const filter = $('#audit-filter').value;
+  const tasks = new Map(state.tasks.map(task => [task.id,task]));
+  if (state.task) tasks.set(state.task.id,state.task);
+  const rows = [...tasks.values()].flatMap(task => (task.requests || []).filter(request => {
+    const status = request.deliveryStatus === 'disputed' ? 'disputed' : request.status;
+    return ['unknown','waiting_budget','disputed'].includes(status) && (filter === 'all' || filter === status);
+  }).map(request => `<div><button class="button text-button" data-audit-task="${esc(task.id)}">${esc(task.id)} · ${esc(request.unitId || request.asset)}</button>${auditRequest(request,false)}</div>`));
+  $('#audit-exceptions').innerHTML = rows.join('') || '<p>当前历史记录中没有匹配异常。</p>';
+}
+$('#audit-filter').addEventListener('change',renderAuthorizationAudit);
+$('#audit-exceptions').addEventListener('click',event => {
+  const button=event.target.closest('[data-audit-task]');
+  if (button) selectTask(button.dataset.auditTask,true);
+});

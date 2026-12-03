@@ -120,3 +120,16 @@ API 和任务状态不会返回用户私钥。签名本身保存在本机 regist
 - principal 直接保管或暴露 x402 payer 私钥。
 
 因此准确表述是“用户签名 + 本地可信控制器 registry”，不能称为链上授权合约。
+
+
+## 分层授权 v2（2026-12-04）
+
+在原 AgentMandate 字段之后按顺序增加签名字段 version（uint32，值 2）、delegate（address）、parentId（string）、parentHash（bytes32）。根授权 parentId 为空字符串，parentHash 为零 bytes32。子授权 principal 必须等于父授权 delegate，parentHash 必须等于已登记父授权摘要。使用原 mandate:sign CLI，在输入中提供这些字段，再通过工作台导入或 POST /api/mandates 登记。
+
+v2 taskCapMicros 同时作为该授权整个生命周期内的累计额度，覆盖多个任务和下级支出。对子级的额度分配固定占用父级可分配空间，撤销后仍保留这部分分配。父级直接使用的支出与预留加上分配总额不能超过其额度。预算视图中的 allocatedMicros 与子树 spentMicros/reservedMicros 分栏展示，子级支出只汇总一次。单层 v1 保留原有单任务和每日限额语义。
+
+每次付款准入检查完整授权链的有效期、撤销状态和每日累计额度，叶授权还检查生命周期额度。共享额度被在途付款占用时等待预算，定时对账重新检查候补。撤销阻止后续准入，在途付款继续结算或按原授权恢复。每日累计按现有 UTC 任务创建日口径计费，跨日的候补任务要求重新创建。
+
+第一版接入实验工作台受信 scripted/bailian/openai 任务入口，通过 mandate ID 区分子级额度，agentId 继续绑定执行器类型。GET /api/mandates 返回父子绑定及累计预算，任务查询和 JSON 导出包含 authorization.chain。现有 Qwen 自由对话仍使用会话预算。
+
+从 codes/ 执行 npm run feedback:check，将可导入的测试授权和验收材料写入父目录的期末汇报文件夹。示例私钥仅用于本地测试，验收脚本不发送链上付款。运行 npm test 可验证并发限额、撤销、HTTP 导入、重启及安全释放。

@@ -90,6 +90,17 @@ export function normalizeMandateMessage(message, allowedResources) {
     nonce: message.nonce,
     revocationEpoch: integer(message.revocationEpoch, 'revocationEpoch', { max: 0xffffffff }),
   };
+  if (message.version !== undefined && message.version !== 2) throw mandateError('不支持的授权版本。');
+  if (message.version === 2) {
+    mandate.version = 2;
+    mandate.delegate = address(message.delegate, 'delegate');
+    mandate.parentId = message.parentId;
+    mandate.parentHash = message.parentHash;
+    if (isAddressEqual(mandate.delegate, ZERO_ADDRESS)) throw mandateError('delegate 不能是零地址。');
+    if (typeof mandate.parentId !== 'string' || (mandate.parentId && !idPattern.test(mandate.parentId))
+      || !bytes32Pattern.test(mandate.parentHash || '')) throw mandateError('父授权绑定无效。');
+    if (!mandate.parentId && mandate.parentHash !== `0x${'0'.repeat(64)}`) throw mandateError('根授权 parentHash 必须为零。');
+  }
   if (!idPattern.test(mandate.mandateId)) throw mandateError('mandateId 只能使用小写字母、数字和连字符。');
   if (isAddressEqual(mandate.principal, ZERO_ADDRESS)) throw mandateError('principal 不能是零地址。');
   if (!agentPattern.test(mandate.agentId)) throw mandateError('agentId 格式无效。');
@@ -104,7 +115,14 @@ export function normalizeMandateMessage(message, allowedResources) {
 }
 
 export function buildMandateTypedData(message) {
-  return { domain: MANDATE_DOMAIN, types: MANDATE_TYPES, primaryType: 'AgentMandate', message };
+  const types = message.version === 2 ? { AgentMandate: [
+    ...MANDATE_TYPES.AgentMandate,
+    { name: 'version', type: 'uint32' },
+    { name: 'delegate', type: 'address' },
+    { name: 'parentId', type: 'string' },
+    { name: 'parentHash', type: 'bytes32' },
+  ] } : MANDATE_TYPES;
+  return { domain: MANDATE_DOMAIN, types, primaryType: 'AgentMandate', message };
 }
 
 export async function verifyMandateEnvelope(envelope, { nowSeconds = Math.floor(Date.now() / 1000) } = {}) {

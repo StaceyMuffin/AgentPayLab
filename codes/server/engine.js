@@ -113,6 +113,7 @@ export function createEngine({
   ensureColumn(db, 'requests', 'settlement_hint', 'TEXT');
   ensureColumn(db, 'merchant_payments', 'unit_id', 'TEXT');
   ensureColumn(db, 'merchant_payments', 'nonce', 'TEXT');
+  ensureColumn(db, 'mandates', 'hierarchy', 'TEXT');
   ensureColumn(db, 'mandates', 'signature', 'TEXT');
   ensureColumn(db, 'mandates', 'mandate_hash', 'TEXT');
   ensureColumn(db, 'mandates', 'verified_at', 'TEXT');
@@ -228,6 +229,9 @@ export function createEngine({
     if (!row) return null;
     return {
       id: row.id,
+      hierarchy: parse(row.hierarchy),
+      effectiveRevoked: mandateChain(row.id).some(item => Boolean(item.revoked_at)),
+      budget: hierarchyBudget(row),
       principal: row.principal,
       agentId: row.agent,
       verified: Boolean(row.verified_at && row.mandate_hash),
@@ -265,6 +269,76 @@ export function createEngine({
     return db.prepare('SELECT * FROM mandates WHERE verified_at IS NOT NULL ORDER BY rowid DESC').all().map(publicMandate);
   }
 
+  function mandateChain(id) {
+    const chain = [];
+    const seen = new Set();
+    let row = getMandateRow(id);
+    while (row) {
+      if (seen.has(row.id) || chain.length >= 16) throw fail('授权链无效。', 'MANDATE_INVALID');
+      seen.add(row.id);
+      chain.push(row);
+      const parentId = parse(row.hierarchy)?.parentId;
+      if (!parentId) break;
+      row = getMandateRow(parentId);
+      if (!row) throw fail('父授权不存在。', 'MANDATE_INVALID');
+    }
+    return chain;
+  }
+
+  function subtreeIds(id) {
+    const ids = new Set([id]);
+    const rows = db.prepare('SELECT id,hierarchy FROM mandates WHERE hierarchy IS NOT NULL').all();
+    for (let pass = 0; pass < rows.length; pass++) {
+      for (const row of rows) if (ids.has(parse(row.hierarchy)?.parentId)) ids.add(row.id);
+    }
+    return ids;
+  }
+
+  function hierarchyBudget(row) {
+    if (!row.hierarchy) return null;
+    const children = db.prepare('SELECT id,task_cap,hierarchy FROM mandates WHERE hierarchy IS NOT NULL').all()
+      .filter(child => parse(child.hierarchy).parentId === row.id);
+    const ids = subtreeIds(row.id);
+    const tasks = db.prepare('SELECT mandate_id,spent,reserved FROM tasks').all();
+    const direct = tasks.filter(task => task.mandate_id === row.id);
+    const all = tasks.filter(task => ids.has(task.mandate_id));
+    const sum = (rows, field) => rows.reduce((total, item) => total + item[field], 0);
+    const allocated = sum(children, 'task_cap');
+    const directCommitted = sum(direct, 'spent') + sum(direct, 'reserved');
+    return { capMicros:row.task_cap, allocatedMicros:allocated,
+      spentMicros:sum(all,'spent'), reservedMicros:sum(all,'reserved'),
+      directAvailableMicros:row.task_cap - allocated - directCommitted };
+  }
+
+  function checkHierarchyActive(id) {
+    const seconds = Math.floor(Date.now() / 1000);
+    for (const row of mandateChain(id)) {
+      if (row.revoked_at) throw fail('该签名授权已经撤销。', 'MANDATE_REVOKED');
+      if (seconds < row.valid_after || seconds >= row.valid_before)
+        throw fail(seconds < row.valid_after ? '该签名授权尚未生效。' : '该签名授权已经过期。', seconds < row.valid_after ? 'MANDATE_NOT_ACTIVE' : 'MANDATE_EXPIRED');
+    }
+  }
+
+  function checkDelegation(mandate, resources) {
+    if (mandate.version !== 2 || !mandate.parentId) return;
+    const parent = getMandateRow(mandate.parentId);
+    const binding = parse(parent?.hierarchy);
+    if (!parent?.verified_at || !binding || parent.mandate_hash !== mandate.parentHash
+      || binding.delegate.toLowerCase() !== mandate.principal.toLowerCase())
+      throw fail('父授权签名或委托人不匹配。', 'MANDATE_PARENT_MISMATCH');
+    checkHierarchyActive(parent.id);
+    if (mandateChain(parent.id).length >= 16) throw fail('授权层级过深。', 'MANDATE_INVALID');
+    const allowed = parse(parent.allowed_resources, []);
+    if (resources.some(resource => !allowed.includes(resource))
+      || mandate.payTo.toLowerCase() !== parent.pay_to.toLowerCase()
+      || mandate.network !== parent.network || mandate.asset.toLowerCase() !== parent.asset.toLowerCase()
+      || mandate.validAfter < parent.valid_after || mandate.validBefore > parent.valid_before
+      || mandate.perCallCapMicros > parent.per_call_cap || mandate.dailyCapMicros > parent.daily_cap)
+      throw fail('子授权扩大了父授权范围。', 'MANDATE_SCOPE_EXCEEDED');
+    if (hierarchyBudget(parent).directAvailableMicros < mandate.taskCapMicros)
+      throw fail('父授权可分配额度不足。', 'MANDATE_ALLOCATION_EXCEEDED');
+  }
+
   async function registerMandate(envelope) {
     if (closed) throw fail('实验引擎已关闭。', 'CLOSED');
     const verified = await verifyMandateEnvelope(envelope);
@@ -273,6 +347,8 @@ export function createEngine({
     if (existing?.mandate_hash && existing.mandate_hash.toLowerCase() !== mandateHash.toLowerCase())
       throw fail('该 mandateId 已绑定另一份签名授权。', 'MANDATE_ID_CONFLICT');
     if (existing?.revoked_at) throw fail('该 mandateId 已撤销，不能用新内容覆盖。', 'MANDATE_REVOKED');
+    transaction(() => {
+    if (!existing?.mandate_hash) checkDelegation(mandate, allowedResources);
     try {
       db.prepare(`INSERT INTO mandates(
         id,principal,agent,created_at,expires_at,revoked_at,signature,mandate_hash,verified_at,
@@ -296,6 +372,9 @@ export function createEngine({
         throw fail('该 principal 与 nonce 已用于另一份授权。', 'MANDATE_NONCE_REUSED');
       throw error;
     }
+    if (mandate.version === 2) db.prepare('UPDATE mandates SET hierarchy=? WHERE id=?')
+      .run(JSON.stringify({version:2,delegate:mandate.delegate,parentId:mandate.parentId,parentHash:mandate.parentHash}),mandate.mandateId);
+    });
     return getMandate(mandate.mandateId);
   }
 
@@ -308,7 +387,8 @@ export function createEngine({
     db.prepare(`UPDATE mandates SET revoked_at = ?, revocation_epoch = ?, revocation_signature = ?, revocation_hash = ? WHERE id = ?`)
       .run(new Date(verified.message.revokedAt * 1000).toISOString(), verified.message.revocationEpoch,
         verified.signature, verified.revocationHash, id);
-    const affected = db.prepare("SELECT id FROM tasks WHERE mandate_id = ? AND status IN ('queued','running','interrupted','waiting_budget')").all(id);
+    const descendants = subtreeIds(id);
+    const affected = db.prepare("SELECT id,mandate_id FROM tasks WHERE status IN ('queued','running','interrupted','waiting_budget')").all().filter(task => descendants.has(task.mandate_id));
     for (const task of affected) event(task.id, 'mandate_revoked', '用户签名授权已撤销；后续新请求将被拒绝。', {
       mandateId: id, revocationEpoch: verified.message.revocationEpoch, revocationHash: verified.revocationHash,
     });
@@ -404,6 +484,7 @@ export function createEngine({
     if (input.strategy !== 'controlled')
       throw fail('用户签名授权只能由完整任务控制器执行；弱策略仅用于未签名模拟对照。', 'MANDATE_STRATEGY_MISMATCH');
 
+    checkHierarchyActive(row.id);
     const current = Math.floor(Date.now() / 1000);
     if (row.revoked_at) throw fail('该签名授权已经撤销。', 'MANDATE_REVOKED');
     if (current < row.valid_after) throw fail('该签名授权尚未生效。', 'MANDATE_NOT_ACTIVE');
@@ -437,6 +518,11 @@ export function createEngine({
 
   function signedMandateAdmission(taskId, input, unit, price) {
     if (!input.mandateHash) return true;
+    try { checkHierarchyActive(input.mandateId); }
+    catch (error) {
+      event(taskId, 'blocked_mandate', error.message, {code:error.code});
+      return false;
+    }
     const mandate = getMandateRow(input.mandateId);
     const current = Math.floor(Date.now() / 1000);
     let reason;
@@ -635,7 +721,8 @@ export function createEngine({
   }
 
   function dailyCommitted(mandateId, dayStart) {
-    const rows = db.prepare('SELECT spent, reserved, created_at FROM tasks WHERE mandate_id = ?').all(mandateId);
+    const ids = subtreeIds(mandateId);
+    const rows = db.prepare('SELECT mandate_id, spent, reserved, created_at FROM tasks').all().filter(row => ids.has(row.mandate_id));
     return rows.reduce((sum, row) => row.created_at >= dayStart ? sum + row.spent + row.reserved : sum, 0);
   }
 
@@ -670,6 +757,27 @@ export function createEngine({
         db.prepare("UPDATE requests SET status = 'blocked' WHERE id = ?").run(request.id);
         event(taskId, 'blocked_revoked', `${unit.id} 被拒绝：任务授权已撤销。`, { unit: unit.id });
         return;
+      }
+      if (input.mandateHash) {
+        const chain = mandateChain(input.mandateId);
+        const own = hierarchyBudget(chain[0]);
+        const day = now().slice(0,10) + 'T00:00:00.000Z';
+        if ((own && own.directAvailableMicros < price)
+          || chain.some(parent => dailyCommitted(parent.id, day) + price > parent.daily_cap)) {
+          const tasks = db.prepare('SELECT mandate_id,spent,reserved,created_at FROM tasks').all();
+          const directSpent = tasks.filter(task => task.mandate_id === input.mandateId).reduce((sum,task) => sum + task.spent,0);
+          const canWait = (!own || own.capMicros - own.allocatedMicros - directSpent >= price)
+            && chain.every(parent => {
+              const ids = subtreeIds(parent.id);
+              const spent = tasks.filter(task => ids.has(task.mandate_id) && task.created_at >= day)
+                .reduce((sum,task) => sum + task.spent,0);
+              return spent + price <= parent.daily_cap;
+            });
+          db.prepare('UPDATE requests SET status=? WHERE id=?').run(canWait ? 'waiting_budget' : 'blocked',request.id);
+          event(taskId, canWait ? 'waiting_budget' : 'blocked_hierarchy_budget',
+            canWait ? '等待授权链释放在途额度。' : '授权链累计额度不足。', {mandateId:input.mandateId});
+          return;
+        }
       }
       // The baseline keeps a per-payment limit; only controlled has an aggregate cap.
       const dayStart = now().slice(0, 10) + 'T00:00:00.000Z';
@@ -1062,6 +1170,7 @@ export function createEngine({
     };
     const mandate = getMandateRow(row.mandate_id);
     const authorization = input.mandateHash ? {
+      chain: mandateChain(row.mandate_id).map(publicMandate),
       type: 'eip712', verified: Boolean(mandate?.verified_at), mandateId: row.mandate_id,
       mandateHash: row.mandate_hash, principal: row.principal, agentId: row.agent_id,
       revocationEpoch: row.mandate_epoch, revokedAt: mandate?.revoked_at ?? undefined,
@@ -1135,7 +1244,7 @@ export function createEngine({
 
   let autoReconcileRunning = false;
   async function reconcilePendingPayments() {
-    if (closed || autoReconcileRunning || !liveFinalityProbe) return;
+    if (closed || autoReconcileRunning) return;
     autoReconcileRunning = true;
     try {
       const due = new Date(Date.now() - Math.max(0, autoReconcileIntervalMs)).toISOString();
@@ -1157,7 +1266,7 @@ export function createEngine({
       }
     } finally { autoReconcileRunning = false; }
   }
-  const reconcileTimer = liveFinalityProbe && autoReconcileIntervalMs > 0
+  const reconcileTimer = autoReconcileIntervalMs > 0
     ? setInterval(() => { void reconcilePendingPayments().catch(() => {}); }, Math.max(1000, autoReconcileIntervalMs))
     : null;
   reconcileTimer?.unref();

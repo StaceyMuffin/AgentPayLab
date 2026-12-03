@@ -48,6 +48,7 @@ async function sign(inputFile, outputFile) {
   const { mandate, allowedResources: resources } = normalizeMandateMessage({
     ...spec,
     principal: signer.address,
+    ...(spec.version === 2 ? {version:2,delegate:spec.delegate,parentId:spec.parentId ?? '',parentHash:spec.parentHash ?? `0x${'0'.repeat(64)}`} : {}),
     allowedResourcesHash: hashResources(allowedResources),
     validAfter: spec.validAfter ?? now - 60,
     validBefore: spec.validBefore ?? now + 7 * 24 * 60 * 60,
