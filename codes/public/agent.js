@@ -1,21 +1,23 @@
+import { serverText, agentEventText } from './display-text.js';
+
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = value => value === null || value === undefined ? '未取得' : (Number(value) / 1e6).toFixed(6).replace(/\.?0+$/, '') || '0';
-const labels = {running:'正在执行',idle:'可继续对话',error:'执行出错',stopped:'本轮已停止',interrupted:'已中断',pending:'待确认',unknown:'结果未知',settled:'结算已记录',failed:'失败',unpaid:'待收款',paid:'已收款'};
+const money = value => value === null || value === undefined ? 'Unavailable' : (Number(value) / 1e6).toFixed(6).replace(/\.?0+$/, '') || '0';
+const labels = {running:'Running',idle:'Ready for your next message',error:'Error',stopped:'Turn stopped',interrupted:'Interrupted',pending:'Pending',unknown:'Unknown outcome',settled:'Settlement recorded',failed:'Failed',unpaid:'Awaiting payment',paid:'Paid'};
 const state = {config:null,session:null,busy:false,poll:null,version:0,pending:null,initialized:false,walletBusy:false};
 const visible = () => !location.hash || location.hash === '#agent';
 async function api(path, method='GET', body) {
   const res = await fetch(`/api/agent${path}`, {method,headers:{'Content-Type':'application/json'},...(body === undefined ? {} : {body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000)});
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '操作未完成。');
+  if (!res.ok) throw new Error(data.error || 'The action did not finish.');
   return data;
 }
-function error(message='') { $('#agent-error').textContent=message; $('#agent-error').hidden=!message; }
+function error(message='') { $('#agent-error').textContent=serverText(message); $('#agent-error').hidden=!message; }
 function amount() {
   const value=$('#agent-budget').value.trim();
-  if (!/^\d{1,3}(?:\.\d{1,6})?$/.test(value)) throw new Error('预算请输入 0–100 USDC，最多六位小数。');
+  if (!/^\d{1,3}(?:\.\d{1,6})?$/.test(value)) throw new Error('Enter a budget from 0 to 100 USDC, with up to 6 decimal places.');
   const [whole,fraction='']=value.split('.'); const micros=Number(whole)*1e6+Number(fraction.padEnd(6,'0'));
-  if(micros>100000000) throw new Error('会话预算不能超过 100 测试 USDC。');
+  if(micros>100000000) throw new Error('Session budget cannot exceed 100 test USDC.');
   return micros;
 }
 function render() {
@@ -25,20 +27,20 @@ function render() {
   $('#agent-stop').disabled=!running || state.busy;
   $('#agent-new').disabled=state.busy;
   $('#agent-session-select').disabled=state.busy;
-  $('#agent-status').textContent=labels[session?.status] || '新对话';
-  $('#agent-connection').textContent=state.config ? `${state.config.model} · ${state.config.configured?'已配置':'未配置'} / 测试钱包${state.config.paymentConfigured?'已配置':'待配置'}。连接状态以工具实测为准。` : '正在连接…';
+  $('#agent-status').textContent=labels[session?.status] || 'New chat';
+  $('#agent-connection').textContent=state.config ? `${state.config.model} · ${state.config.configured?'Configured':'Not configured'} / Test wallets: ${state.config.paymentConfigured?'Configured':'Not configured'}. Use tool results to confirm the connection.` : 'Connecting…';
   const box=$('#agent-messages');
   const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<60;
-  if(session?.messages?.length) box.innerHTML=session.messages.map(message=>`<article class="agent-message ${message.role==='user'?'from-user':'from-agent'}"><h3>${message.role==='user'?'你':'Qwen'}</h3><div>${escape(message.content)}</div></article>`).join('')+(running?'<p class="agent-working">正在调用模型或工具，执行记录会持续更新。</p>':'');
-  else box.innerHTML='<div class="agent-welcome"><h2>从查询钱包开始</h2><p>Qwen 会按你的要求调用工具。创建收款单不会扣款；明确要求付款后，Agent 才会在会话预算内执行。</p></div>';
+  if(session?.messages?.length) box.innerHTML=session.messages.map(message=>`<article class="agent-message ${message.role==='user'?'from-user':'from-agent'}"><h3>${message.role==='user'?'You':'Qwen'}</h3><div>${escape(message.content)}</div></article>`).join('')+(running?'<p class="agent-working">Running the model or tools. Records update as the task runs.</p>':'');
+  else box.innerHTML='<div class="agent-welcome"><h2>Start by checking your wallets</h2><p>Qwen uses tools to carry out your request. Creating an invoice does not pay it. Ask explicitly to pay within the session budget.</p></div>';
   if(nearBottom) box.scrollTop=box.scrollHeight;
   const budget=session?.budget || {budgetMicros:Math.round(Number($('#agent-budget').value||0)*1e6),spentMicros:0,reservedMicros:0};
-  $('#agent-budget-values').innerHTML=[['已花费',budget.spentMicros],['预留',budget.reservedMicros],['可用',budget.budgetMicros-budget.spentMicros-budget.reservedMicros]].map(([label,n])=>`<div><dt>${label}</dt><dd>${money(n)}</dd></div>`).join('');
-  $('#agent-events').innerHTML=session?.events?.length ? session.events.slice(-100).reverse().map(event=>`<details class="agent-event"><summary><time>${escape(new Date(event.createdAt).toLocaleTimeString())}</time> ${escape(event.message)}</summary><pre>${escape(JSON.stringify(event.details || {},null,2))}</pre></details>`).join('') : '执行任务后可查看每一步的工具调用及结果。';
+  $('#agent-budget-values').innerHTML=[['Spent',budget.spentMicros],['Reserved',budget.reservedMicros],['Available',budget.budgetMicros-budget.spentMicros-budget.reservedMicros]].map(([label,n])=>`<div><dt>${label}</dt><dd>${money(n)}</dd></div>`).join('');
+  $('#agent-events').innerHTML=session?.events?.length ? session.events.slice(-100).reverse().map(event=>`<details class="agent-event"><summary><time>${escape(new Date(event.createdAt).toLocaleTimeString('en-GB'))}</time> ${escape(agentEventText(event))}</summary><pre>${escape(JSON.stringify(event.details || {},null,2))}</pre></details>`).join('') : 'Tool calls and results will appear here after a task starts.';
 }
 async function sessions() {
   const list=await api('/sessions');
-  $('#agent-session-select').innerHTML='<option value="">新对话</option>'+list.map(s=>`<option value="${escape(s.id)}">${escape(s.title)}</option>`).join('');
+  $('#agent-session-select').innerHTML='<option value="">New chat</option>'+list.map(s=>`<option value="${escape(s.id)}">${escape(s.title)}</option>`).join('');
   $('#agent-session-select').value=state.session?.id || '';
   return list;
 }
@@ -62,7 +64,7 @@ async function select(id) {
   if(version!==state.version) return;
   state.session=next; $('#agent-budget').value=next ? money(next.budget.budgetMicros) : '0.1';
   try { state.pending=next ? JSON.parse(sessionStorage.getItem(`agent-pending:${next.id}`) || 'null') : null; } catch {state.pending=null;}
-  if(state.pending) {$('#agent-message').value=state.pending.text;error('上一次提交结果尚未在浏览器确认。可重发这条消息，系统会复用原请求标识。');}
+  if(state.pending) {$('#agent-message').value=state.pending.text;error('The last submission is not confirmed in this browser. Sending the same message reuses its original request ID.');}
   $('#agent-session-select').value=next?.id || ''; render();schedule();
 }
 async function ensureSession() {
@@ -75,13 +77,13 @@ async function send(event) {
   state.busy=true;error();render();
   try {
     await ensureSession();
-    if(state.pending && state.pending.text!==text) throw new Error('上一条消息的提交结果未确认。请先刷新对话记录，确认结果后再发送新任务。');
+    if(state.pending && state.pending.text!==text) throw new Error('The last submission is unknown. Refresh the chat and confirm its result before sending a new task.');
     state.pending ||= {text,clientRequestId:crypto.randomUUID()};
     sessionStorage.setItem(`agent-pending:${state.session.id}`,JSON.stringify(state.pending));
     state.session=await api(`/sessions/${state.session.id}/messages`,'POST',state.pending);
     sessionStorage.removeItem(`agent-pending:${state.session.id}`);
     state.pending=null;$('#agent-message').value='';schedule();
-  } catch(e){error(`${e.message} 如提交结果未知，请先查看对话记录；重发同一消息会复用请求标识。`);}
+  } catch(e){error(`${e.message} If the outcome is unknown, check the chat first. Resending the same message reuses its request ID.`);}
   finally{state.busy=false;render();}
 }
 async function wallets() {
@@ -89,15 +91,15 @@ async function wallets() {
   state.walletBusy=true;$('#agent-refresh-wallets').disabled=true;
   try {
     const data=await api('/wallets');
-    $('#agent-wallets').innerHTML=data.wallets.map(w=>`<div class="agent-wallet"><h3>${escape(w.label)}</h3><code>${escape(w.address)}</code><p><strong>${money(w.balanceMicros)}</strong> 测试 USDC</p><p>${escape(w.ethBalance ?? '未取得')} 测试 ETH</p></div>`).join('')+data.errors.map(e=>`<p class="form-error">${escape(e)}</p>`).join('')+(data.wallets.find(w=>w.id==='payer')?.ethBalance==='0'?'<p class="field-hint">付款钱包暂无测试 ETH，普通转账暂不可用。x402 账单由 facilitator 提交结算。</p>':'');
+    $('#agent-wallets').innerHTML=data.wallets.map(w=>`<div class="agent-wallet"><h3>${escape(serverText(w.label))}</h3><code>${escape(w.address)}</code><p><strong>${money(w.balanceMicros)}</strong> test USDC</p><p>${escape(w.ethBalance ?? 'Unavailable')} test ETH</p></div>`).join('')+data.errors.map(e=>`<p class="form-error">${escape(serverText(e))}</p>`).join('')+(data.wallets.find(w=>w.id==='payer')?.ethBalance==='0'?'<p class="field-hint">The payer has no test ETH for direct transfers. The facilitator submits x402 settlement.</p>':'');
   } catch(e){$('#agent-wallets').textContent=e.message;}
   finally{state.walletBusy=false;$('#agent-refresh-wallets').disabled=false;}
 }
 async function ledger() {
   const results=await Promise.allSettled([api('/payments'),api('/invoices')]);
   const [payments,invoices]=results;
-  $('#agent-payments').innerHTML=payments.status==='fulfilled' ? payments.value.slice(0,30).map(p=>`<article class="agent-ledger-row"><div><strong>${escape(p.title)}</strong><span>${money(p.amountMicros)} USDC · ${escape(labels[p.status]||p.status)}</span></div><code>${escape(p.id)}</code><p>${p.kind==='x402' ? `交付${p.deliveryConfirmed?'已确认':p.dispute?'争议中':'未确认'} · `:'普通转账 · '}${p.verified?'链上已核验':'链上未核验'}</p>${p.transactionHash?`<p><a href="https://sepolia.basescan.org/tx/${escape(p.transactionHash)}" target="_blank" rel="noopener noreferrer">查看链上交易</a></p><button class="button secondary small" data-verify-payment="${escape(p.id)}">独立核验</button>`:''}${p.error?`<p class="form-error">${escape(p.error)}</p>`:''}</article>`).join('') || '<p class="field-hint">暂无付款。查询和创建收款单不会扣款。</p>' : `<p class="form-error">${escape(payments.reason.message)}</p>`;
-  $('#agent-invoices').innerHTML=invoices.status==='fulfilled' ? invoices.value.slice(0,30).map(i=>`<article class="agent-ledger-row"><div><strong>${escape(i.title)}</strong><span>${money(i.amountMicros)} USDC · ${escape(labels[i.status]||i.status)}</span></div><code>${escape(i.id)}</code><p>收款地址 ${escape(i.payTo)}</p></article>`).join('') || '<p class="field-hint">暂无收款单。创建后可在对话中指定订单 ID 付款。</p>' : `<p class="form-error">${escape(invoices.reason.message)}</p>`;
+  $('#agent-payments').innerHTML=payments.status==='fulfilled' ? payments.value.slice(0,30).map(p=>`<article class="agent-ledger-row"><div><strong>${escape(p.title)}</strong><span>${money(p.amountMicros)} USDC · ${escape(labels[p.status]||p.status)}</span></div><code>${escape(p.id)}</code><p>${p.kind==='x402' ? `Delivery: ${p.deliveryConfirmed?'Confirmed':p.dispute?'Disputed':'Unconfirmed'} · `:'Direct transfer · '}${p.verified?'Verified on-chain':'Not verified on-chain'}</p>${p.transactionHash?`<p><a href="https://sepolia.basescan.org/tx/${escape(p.transactionHash)}" target="_blank" rel="noopener noreferrer">View transaction</a></p><button class="button secondary small" data-verify-payment="${escape(p.id)}">Verify independently</button>`:''}${p.error?`<p class="form-error">${escape(serverText(p.error))}</p>`:''}</article>`).join('') || '<p class="field-hint">No payments yet. Checking or creating invoices does not make a payment.</p>' : `<p class="form-error">${escape(serverText(payments.reason.message))}</p>`;
+  $('#agent-invoices').innerHTML=invoices.status==='fulfilled' ? invoices.value.slice(0,30).map(i=>`<article class="agent-ledger-row"><div><strong>${escape(i.title)}</strong><span>${money(i.amountMicros)} USDC · ${escape(labels[i.status]||i.status)}</span></div><code>${escape(i.id)}</code><p>Receiver address ${escape(i.payTo)}</p></article>`).join('') || '<p class="field-hint">No invoices yet. After creating one, ask the agent to pay its invoice ID.</p>' : `<p class="form-error">${escape(serverText(invoices.reason.message))}</p>`;
 }
 async function enter() {
   if(!visible()) {clearTimeout(state.poll);return;}

@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env scripts/start-lab.js",
     "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "demo:audit": "node scripts/audit-demo.js",
     "test": "node --test test/*.test.js",
     "test:log": "node scripts/run-tests.js",
     "benchmark": "node scripts/benchmark.js",

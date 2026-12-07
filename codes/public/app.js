@@ -1,29 +1,33 @@
+import { serverText, stressScenarios } from './display-text.js';
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const state = { config: null, mandates: [], task: null, tasks: [], comparisons: [], comparison: null, tab: 'events', view: 'workspace', polling: null, busy: false, comparing: false, mutation: false, mutationAction: null, verifying: false, verifyingTaskId: null, preflight: null, preflightBusy: false, chainEvidence: new Map(), evidenceErrors: new Map(), evidenceVersions: new Map(), loadVersion: 0 };
 let comparisonOverflowObserver;
 const scenarios = {
-  normal: { label: '正常执行', short: '正常执行', description: '正常完成付款与交付。' },
-  lost_response: { label: '响应丢失后的重试', short: '响应丢失', description: '结算后丢失响应，检查是否重复付款。' },
-  timeout_after_payment: { label: '付款后超时', short: '付款后超时', description: '付款后超时，检查能否安全恢复。' },
-  duplicate: { label: '重复提交相同请求', short: '重复提交', description: '重复请求，检查是否重复付款。' },
-  concurrent: { label: '并发请求与预算竞争', short: '并发请求', description: '并发争用预算，检查是否超支。' },
-  revoke_pending: { label: '付款途中撤销任务', short: '途中撤销', description: '停止新请求，保留已获准付款。' },
+  normal: { label: 'Normal run', short: 'Normal run', description: 'Complete payment and data delivery normally.' },
+  lost_response: { label: 'Retry after a lost response', short: 'Lost response', description: 'Lose the reply after settlement and check for duplicate payments.' },
+  timeout_after_payment: { label: 'Timeout after payment', short: 'Timeout after payment', description: 'Time out after payment and check safe recovery.' },
+  duplicate: { label: 'Repeat the same request', short: 'Repeated request', description: 'Repeat the request and check for duplicate payments.' },
+  concurrent: { label: 'Concurrent budget requests', short: 'Concurrent requests', description: 'Send requests at the same time and check for overspending.' },
+  revoke_pending: { label: 'Revoke while payment is pending', short: 'Revoked in flight', description: 'Stop new requests; already admitted payments may still finish.' },
 };
-const strategies = { controlled: '完整控制器', idempotent: '仅请求幂等', baseline: '逐次付款基线' };
+Object.assign(scenarios, stressScenarios);
+const strategies = { controlled: 'Full controller', idempotent: 'Idempotency only', baseline: 'Pay-per-call baseline' };
 const workloads = {
-  assets: { label: '3 资产快照', priceMicros: 1000, defaultBudget: '0.005', units: 3 },
-  hours: { label: '24 小时历史 K 线', priceMicros: 10000, defaultBudget: '0.240000', units: 24 },
+  assets: { label: '3 asset snapshots', priceMicros: 1000, defaultBudget: '0.005', units: 3 },
+  hours: { label: '24 hourly candles', priceMicros: 10000, defaultBudget: '0.240000', units: 24 },
 };
 const currentWorkload = () => $('#workload')?.value === 'hours' ? 'hours' : 'assets';
-const statuses = { queued: '等待执行', running: '正在执行', completed: '已完成', partial: '部分完成', revoked: '已停止新请求', failed: '执行失败', interrupted: '执行中断', ready: '等待开始', blocked: '已阻止', reserved: '已预留', pending: '等待结算', settled: '已结算', delivered: '已交付', succeeded: '已完成', fulfilled: '已完成', retrying: '正在重试', unknown: '结果未知', payment_unknown: '付款待确认', settlement_pending: '结算待确认', denied: '未获准', cached: '复用结果', paid: '已付款', failed_unsubmitted: '未提交付款' };
-const eventTypes = { task_created: '任务创建', task_started: '任务开始', task_completed: '任务完成', task_finished: '任务结束', task_failed: '执行失败', agent_started: 'Agent 执行', agent_tool_call: '工具调用', agent_response: 'Agent 回复', request_created: '数据请求', request_started: '开始请求', payment_reserved: '预算预留', budget_reserved: '预算预留', payment_settled: '付款结算', merchant_settled: '商户收款', response_lost: '故障注入', response_timeout: '响应超时', retry: '重试', request_retry: '重试', request_blocked: '请求阻止', budget_blocked: '预算不足', task_revoked: '停止新请求', revoked: '停止新请求', reconciled: '账本对账', reconcile: '账本对账', idempotent_hit: '幂等命中', cache_hit: '结果复用', data_delivered: '数据交付', request_completed: '请求完成', fault_injected: '故障注入' };
-Object.assign(eventTypes, { created: '任务创建', started: '任务开始', finished: '任务结束', failed: '执行失败', interrupted: '执行中断', admitted: '付款准入', delivered: '数据交付', settled: '结算成功', blocked_revoked: '撤销阻止', blocked_budget: '预算阻止', payment_required_simulated: '模拟付款要求', payment_required: 'x402 付款要求', payment_timeout: '付款后超时', payment_unknown: '付款待确认', payment_failed: '付款失败', deduplicated: '请求去重', tool_call: '工具调用', parallel: '并发执行', duplicate_injected: '重复请求注入' });
-Object.assign(eventTypes, { x402_challenge: '收到 HTTP 402', x402_quote_validated: '报价已校验', x402_authorization_saved: '授权已保存', x402_authorization_reused: '复用原签名', x402_submitted: '提交支付授权', x402_settlement_received: '收到结算回执', x402_response_discarded: 'HTTP 响应故障', x402_cached_result: '读取已付结果', recovery_started: '恢复原请求', recovery_success: '恢复成功', recovery_failed: '恢复仍未确认', recovery_finished: '恢复结束' });
-Object.assign(eventTypes, { blocked_per_tx_cap: '单笔上限阻止', blocked_daily_cap: '日限额阻止', authorization_state_checked: '链上授权状态', authorization_probe_failed: '授权状态探测失败', manual_recovery: '手动恢复' });
-Object.assign(eventTypes, { mandate_revoked: '签名授权撤销', blocked_mandate: '签名授权阻止' });
-Object.assign(statuses, { waiting_budget: '等待预算', expired_unpaid: '过期未扣款', disputed: '交付有争议', unpaid: '未付款', created: '等待准入', admitted: '已获准', paying: '付款中' });
-Object.assign(eventTypes, { waiting_budget: '等待预算', reservation_closed: '预留已解除', authorization_expired_unpaid: '授权过期未使用', late_settlement_confirmed: '迟到结算已确认', finality_probe_failed: '链上对账暂未完成', delivery_dispute_opened: '交付争议' });
+const statuses = { queued: 'Queued', running: 'Running', completed: 'Completed', partial: 'Partly completed', revoked: 'New requests stopped', failed: 'Failed', interrupted: 'Interrupted', ready: 'Ready to start', blocked: 'Blocked', reserved: 'Reserved', pending: 'Awaiting settlement', settled: 'Settled', delivered: 'Delivered', succeeded: 'Completed', fulfilled: 'Completed', retrying: 'Retrying', unknown: 'Unknown outcome', payment_unknown: 'Payment unknown', settlement_pending: 'Settlement unknown', denied: 'Not admitted', cached: 'Result reused', paid: 'Paid', failed_unsubmitted: 'Payment not submitted' };
+const eventTypes = { task_created: 'Task created', task_started: 'Task started', task_completed: 'Task completed', task_finished: 'Task finished', task_failed: 'Failed', agent_started: 'Agent running', agent_tool_call: 'Tool call', agent_response: 'Agent reply', request_created: 'Data request', request_started: 'Request started', payment_reserved: 'Reserved budget', budget_reserved: 'Reserved budget', payment_settled: 'Payment settled', merchant_settled: 'Merchant paid', response_lost: 'Fault injected', response_timeout: 'Response timeout', retry: 'Retry', request_retry: 'Retry', request_blocked: 'Request blocked', budget_blocked: 'Insufficient budget', task_revoked: 'Stop new requests', revoked: 'Stop new requests', reconciled: 'Ledger checked', reconcile: 'Ledger checked', idempotent_hit: 'Idempotency hit', cache_hit: 'Result reused', data_delivered: 'Data delivery', request_completed: 'Request completed', fault_injected: 'Fault injected' };
+Object.assign(eventTypes, { created: 'Task created', started: 'Task started', finished: 'Task finished', failed: 'Failed', interrupted: 'Interrupted', admitted: 'Payment admitted', delivered: 'Data delivery', settled: 'Settlement confirmed', blocked_revoked: 'Blocked by revocation', blocked_budget: 'Blocked by budget', payment_required_simulated: 'Simulated payment required', payment_required: 'x402 payment required', payment_timeout: 'Timeout after payment', payment_unknown: 'Payment unknown', payment_failed: 'Payment failed', deduplicated: 'Request deduplicated', tool_call: 'Tool call', parallel: 'Parallel calls', duplicate_injected: 'Duplicate request injected' });
+Object.assign(eventTypes, { x402_challenge: 'HTTP 402 received', x402_quote_validated: 'Quote checked', x402_authorization_saved: 'Authorization saved', x402_authorization_reused: 'Original signature reused', x402_submitted: 'Authorization submitted', x402_settlement_received: 'Settlement receipt received', x402_response_discarded: 'HTTP response fault', x402_cached_result: 'Paid result fetched', recovery_started: 'Recover original request', recovery_success: 'Recovery succeeded', recovery_failed: 'Recovery still unknown', recovery_finished: 'Recovery finished' });
+Object.assign(eventTypes, { blocked_per_tx_cap: 'Blocked by per-call cap', blocked_daily_cap: 'Blocked by daily cap', authorization_state_checked: 'On-chain authorization state', authorization_probe_failed: 'Authorization check failed', manual_recovery: 'Manual recovery' });
+Object.assign(eventTypes, { authorization_unused: 'Authorization not used; reservation kept', onchain_settlement_discovered: 'On-chain settlement found', chain_reconciliation: 'Chain records checked' });
+Object.assign(eventTypes, { mandate_revoked: 'Signed authorization revoked', blocked_mandate: 'Blocked by signed authorization' });
+Object.assign(statuses, { waiting_budget: 'Waiting for budget', expired_unpaid: 'Expired and unpaid', disputed: 'Delivery disputed', unpaid: 'Unpaid', created: 'Awaiting admission', admitted: 'Admitted', paying: 'Paying' });
+Object.assign(eventTypes, { waiting_budget: 'Waiting for budget', reservation_closed: 'Reservation closed', authorization_expired_unpaid: 'Authorization expired and unused', late_settlement_confirmed: 'Late settlement confirmed', finality_probe_failed: 'Finality check pending', delivery_dispute_opened: 'Delivery dispute' });
 const running = (task) => task && ['queued', 'running'].includes(task.status);
 const tracking = (task) => running(task) || task?.status === 'waiting_budget'
   || (task?.settlementMode === 'base-sepolia' && task.reservedMicros > 0 && task.metrics?.unknownPayments > 0);
@@ -39,35 +43,35 @@ const time = (value, full = false) => {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('zh-CN', full ? { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(date);
+  return new Intl.DateTimeFormat('en-GB', full ? { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(date);
 };
 function parseMicros(value) {
   const clean = String(value).trim();
-  if (!/^\d+(\.\d{1,6})?$/.test(clean)) throw new Error('请输入最多 6 位小数的非负 USDC 金额。');
+  if (!/^\d+(\.\d{1,6})?$/.test(clean)) throw new Error('Enter a non-negative USDC amount with up to 6 decimal places.');
   const [whole, decimal = ''] = clean.split('.');
   const amount = Number(whole) * 1e6 + Number(decimal.padEnd(6, '0'));
-  if (!Number.isSafeInteger(amount) || amount > 1000000) throw new Error('第一版实验预算范围为 0 至 1 USDC。');
+  if (!Number.isSafeInteger(amount) || amount > 1000000) throw new Error('Task budget must be between 0 and 1 USDC.');
   return amount;
 }
 function parseDailyMicros(value) {
   const clean = String(value).trim();
-  if (!/^\d+(\.\d{1,6})?$/.test(clean)) throw new Error('请输入最多 6 位小数的非负 USDC 金额。');
+  if (!/^\d+(\.\d{1,6})?$/.test(clean)) throw new Error('Enter a non-negative USDC amount with up to 6 decimal places.');
   const [whole, decimal = ''] = clean.split('.');
   const amount = Number(whole) * 1e6 + Number(decimal.padEnd(6, '0'));
-  if (!Number.isSafeInteger(amount) || amount > 1000000000) throw new Error('日限额范围为 0 至 1000 USDC。');
+  if (!Number.isSafeInteger(amount) || amount > 1000000000) throw new Error('Daily cap must be between 0 and 1000 USDC.');
   return amount;
 }
 async function api(path, options = {}) {
   const { timeout = 30000, ...request } = options;
   const response = await fetch(path, { ...request, headers: { 'Content-Type': 'application/json', ...request.headers }, signal: AbortSignal.timeout(timeout) });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || `服务返回错误（${response.status}），请稍后重试。`);
+  if (!response.ok) throw new Error(payload.error || `Server error (${response.status}). Please try again.`);
   return payload;
 }
 function errorText(error) {
-  if (error?.name === 'TimeoutError') return '等待服务响应超时。请刷新任务记录查看实际状态，勿重复付款。';
-  if (error instanceof TypeError && /fetch|network|load/i.test(error.message)) return '无法连接本地服务，请确认项目已经启动，再刷新页面。';
-  return error?.message || '操作未完成，请重试。';
+  if (error?.name === 'TimeoutError') return 'The server response timed out. Refresh the task to check its state; do not pay again.';
+  if (error instanceof TypeError && /fetch|network|load/i.test(error.message)) return 'Cannot reach the local server. Start the app and refresh this page.';
+  return serverText(error?.message) || 'The action did not finish. Please try again.';
 }
 function showError(selector, error) {
   const node = $(selector);
@@ -86,14 +90,14 @@ function updateView() {
   state.view = ['agent', 'workspace', 'compare', 'connections'].includes(requested) ? requested : 'workspace';
   $$('.view').forEach((node) => { node.hidden = node.id !== `view-${state.view}`; });
   $$('.nav-item').forEach((node) => { const active = node.dataset.view === state.view; node.classList.toggle('active', active); active ? node.setAttribute('aria-current', 'page') : node.removeAttribute('aria-current'); });
-  $('#breadcrumb').textContent = `项目 / ${{ agent: 'Agent 对话', workspace: '实验工作台', compare: '对照实验', connections: '接入说明' }[state.view]}`;
-  if (state.view === 'agent') $('#environment-label').textContent = 'Qwen · Base Sepolia 测试资产';
+  $('#breadcrumb').textContent = `Project / ${{ agent: 'Agent chat', workspace: 'Task workspace', compare: 'Strategy comparison', connections: 'Connections' }[state.view]}`;
+  if (state.view === 'agent') $('#environment-label').textContent = 'Qwen · Base Sepolia test assets';
   else {
     const live = state.task ? state.task.settlementMode === 'base-sepolia' : $('#settlement-mode').value === 'base-sepolia';
     const workload = state.task?.workload || currentWorkload();
-    $('#environment-label').textContent = `${live ? 'Base Sepolia' : '模拟结算'} · ${workload === 'hours' ? '冻结 Binance 快照' : '合成快照'}`;
+    $('#environment-label').textContent = `${live ? 'Base Sepolia' : 'Simulated payments'} · ${workload === 'hours' ? 'Frozen Binance snapshot' : 'Synthetic snapshot'}`;
   }
-  document.title = `${{ agent: 'Agent 对话', workspace: '实验工作台', compare: '对照实验', connections: '接入说明' }[state.view]} · AgentPay Lab`;
+  document.title = `${{ agent: 'Agent chat', workspace: 'Task workspace', compare: 'Strategy comparison', connections: 'Connections' }[state.view]} · AgentPay Lab`;
 }
 function updateFormHints() {
   const workload = currentWorkload();
@@ -101,23 +105,23 @@ function updateFormHints() {
   const count = hours ? 24 : $$('input[name="assets"]:checked').length;
   const price = state.config?.[hours ? 'hourPriceMicros' : 'priceMicros'] || workloads[workload].priceMicros;
   $('#budget-hint').textContent = hours
-    ? `24 根共 ${money(24 * price)} USDC`
-    : `${count} 份共 ${money(count * price)} USDC`;
+    ? `24 candles cost ${money(24 * price)} USDC`
+    : `${count} items cost ${money(count * price)} USDC`;
   const live = $('#settlement-mode').value === 'base-sepolia';
   const model = $('#agent-mode').value === 'bailian';
   for (const option of $$('#scenario option[data-simulated-only]')) option.disabled = live;
   if ($('#scenario').selectedOptions[0]?.disabled) $('#scenario').value = 'normal';
   const scenario = $('#scenario').value;
-  const faultHint = scenario === 'lost_response' ? '在实际 x402 HTTP 结算响应返回后丢弃响应，再复用原签名恢复。' : scenario === 'timeout_after_payment' ? '在实际 HTTP 结算响应边界注入受控超时，再恢复原请求；此场景不测量链上延迟。' : scenarios[scenario]?.description || '';
-  const hoursHint = hours && scenario === 'concurrent' ? '24 根 K 线同时请求。建议预算 0.12 USDC，观察只有 12 根获准。' : hours ? '24 根 BTC-USD 小时 K 线来自冻结的 Binance 快照；故障按每第 5 根注入。' : '';
-  $('#scenario-description').textContent = model ? '百炼通过受控工具获取数据。真实模型仅开放正常场景，故障实验使用确定性脚本。' : live ? `${faultHint} 测试网固定使用完整控制器。` : (hoursHint || scenarios[scenario]?.description || '');
+  const faultHint = scenario === 'lost_response' ? 'Drop the x402 HTTP settlement reply, then recover using the original signature.' : scenario === 'timeout_after_payment' ? 'Inject a timeout at the HTTP settlement response boundary, then recover the original request. This does not measure chain delay.' : scenarios[scenario]?.description || '';
+  const hoursHint = hours && scenario === 'concurrent' ? 'Request 24 candles in parallel. Try a 0.12 USDC budget to admit only 12.' : hours ? '24 BTC-USD hourly candles from a frozen Binance snapshot; faults affect every fifth candle.' : '';
+  $('#scenario-description').textContent = model ? 'Qwen uses controlled data tools. Model runs support the normal scenario; fault tests use scripted agents.' : live ? `${faultHint} Testnet tasks use the full controller.` : (hoursHint || scenarios[scenario]?.description || '');
   $('#scenario').disabled = model;
   $('#strategy').disabled = live;
   $('#agent-mode').disabled = hours;
   if (hours) $('#agent-mode').value = 'scripted';
   $$('input[name="assets"]').forEach((node) => { node.disabled = hours; });
-  $('#settlement-hint').innerHTML = live ? 'Base Sepolia 测试 USDC。' : '本地模拟，不上链。';
-  $('#mode-summary').textContent = `${hours ? '小时线' : model ? 'Qwen' : '脚本'} · ${live ? '测试网' : '模拟'}`;
+  $('#settlement-hint').innerHTML = live ? 'Base Sepolia test USDC.' : 'Local simulation. No on-chain payment.';
+  $('#mode-summary').textContent = `${hours ? 'Hourly candles' : model ? 'Qwen' : 'Scripted'} · ${live ? 'Testnet' : 'Simulated'}`;
   renderExperimentPreview();
 }
 
@@ -141,8 +145,8 @@ function renderExperimentPreview() {
     `<span class="preview-chip">${esc(strategies[strategy] || strategy)}</span>`,
     `<span class="preview-budget">${money(budget)} USDC</span>`,
   ].join('');
-  const source = workload === 'hours' ? '冻结 Binance 快照' : '合成快照';
-  if (state.view !== 'agent') $('#environment-label').textContent = `${live ? 'Base Sepolia' : '模拟结算'} · ${source}`;
+  const source = workload === 'hours' ? 'Frozen Binance snapshot' : 'Synthetic snapshot';
+  if (state.view !== 'agent') $('#environment-label').textContent = `${live ? 'Base Sepolia' : 'Simulated payments'} · ${source}`;
 }
 
 function renderPipeline(task) {
@@ -203,20 +207,20 @@ function renderMandates() {
   const previous = select.value;
   const live = $('#settlement-mode').value === 'base-sepolia';
   const compatible = state.mandates.filter(mandateCompatible);
-  const options = [`<option value="local-default" ${live ? 'disabled' : ''}>本地实验授权（未签名）</option>`];
+  const options = [`<option value="local-default" ${live ? 'disabled' : ''}>Local authorization (unsigned)</option>`];
   for (const mandate of state.mandates) {
     const valid = mandateCompatible(mandate);
-    options.push(`<option value="${esc(mandate.id)}" ${valid ? '' : 'disabled'}>${esc(mandate.id)} · ${valid ? '签名已验证' : mandate.revokedAt ? '已撤销' : '与当前模式不匹配'}</option>`);
+    options.push(`<option value="${esc(mandate.id)}" ${valid ? '' : 'disabled'}>${esc(mandate.id)} · ${valid ? 'Signature verified' : mandate.revokedAt ? 'Revoked' : 'Does not match this mode'}</option>`);
   }
-  if (live && !compatible.length) options.unshift('<option value="" selected>需导入匹配的签名授权</option>');
+  if (live && !compatible.length) options.unshift('<option value="" selected>Import a matching signed authorization</option>');
   select.innerHTML = options.join('');
   if ([...select.options].some(option => option.value === previous && !option.disabled)) select.value = previous;
   else if (compatible.length) select.value = compatible[0].id;
   else if (!live) select.value = 'local-default';
   const selected = state.mandates.find(mandate => mandate.id === select.value);
   $('#mandate-hint').textContent = selected
-    ? `已验证 · 单次 ${money(selected.perCallCapMicros)} / 任务 ${money(selected.taskCapMicros)} USDC`
-    : live ? '测试网必须先导入与网络、收款人和 Agent 匹配的签名授权。' : '本地授权仅用于模拟对照；可导入签名授权展示完整链路。';
+    ? `Verified · Per call ${money(selected.perCallCapMicros)} / Task ${money(selected.taskCapMicros)} USDC`
+    : live ? 'Import a signed authorization matching the network, receiver and agent before using the testnet.' : 'The local authorization is for simulated tests. Import a signed authorization to inspect its chain.';
 }
 async function importMandate(event) {
   const file = event.target.files?.[0];
@@ -231,7 +235,7 @@ async function importMandate(event) {
     renderMandates();
     if (mandateCompatible(mandate)) $('#mandate-id').value = mandate.id;
     renderMandates();
-    toast(revocationId ? '签名撤销验证通过；后续新请求将被拒绝。' : 'EIP-712 授权签名验证通过并已导入。');
+    toast(revocationId ? 'Signed revocation verified. New requests will be blocked.' : 'EIP-712 authorization verified and imported.');
   } catch (error) { showError('#form-error', error); }
   finally { event.target.value = ''; updateButtons(); }
 }
@@ -239,15 +243,15 @@ function renderConfig() {
   const { bailian = {}, x402 = {} } = state.config?.adapters || {};
   const bailianOption = $('#agent-mode option[value="bailian"]');
   bailianOption.disabled = !bailian.configured;
-  bailianOption.textContent = bailian.configured ? `阿里云百炼 · ${bailian.model || 'Qwen'}` : '阿里云百炼 / Qwen（待配置）';
+  bailianOption.textContent = bailian.configured ? `DashScope · ${bailian.model || 'Qwen'}` : 'Qwen / DashScope (not configured)';
   const chainOption = $('#settlement-mode option[value="base-sepolia"]');
   chainOption.disabled = !x402.configured;
-  chainOption.textContent = x402.configured ? 'Base Sepolia 测试网' : 'Base Sepolia（待配置钱包）';
+  chainOption.textContent = x402.configured ? 'Base Sepolia Testnet' : 'Base Sepolia (wallet not configured)';
   if (!bailian.configured) $('#agent-mode').value = 'scripted';
   if (!x402.configured) $('#settlement-mode').value = 'simulated';
-  $('#connection-status').innerHTML = `<div class="connection-row"><h3>本地实验引擎</h3><p>确定性任务脚本、固定合成市场数据、SQLite 账本与可重复故障注入。<small>模拟支付不调用链上合约，不产生真实交易。</small></p><span class="status-chip">可直接使用</span></div>
-    <div class="connection-row"><h3>阿里云百炼 / Qwen</h3><p>${esc(bailian.configured ? `已读取模型配置：${bailian.model || 'Qwen'}。任务会通过工具调用访问受控数据接口。` : bailian.reason || '尚未配置 DASHSCOPE_API_KEY。配置后可让百炼模型通过工具调用访问受控数据接口。')}<small>${bailian.verified ? '服务已验证。' : '配置状态仅检查服务端设置，不代表模型调用已经验证成功。'}</small></p><span class="status-chip ${bailian.configured ? '' : 'status-ready'}">${bailian.configured ? '已配置' : '未配置'}</span></div>
-    <div class="connection-row"><h3>x402 / Base Sepolia</h3><p>${esc(x402.configured ? '已读取测试钱包与商户配置。任务通过官方 x402 客户端、商户中间件与 facilitator 付款，完整控制器负责预算与恢复。' : x402.reason || '尚未配置测试钱包和商户地址。')}<small>网络：${esc(x402.network || 'eip155:84532')}。配置检查不验证余额、服务连接或实际交易；请执行下方准备检查。</small></p><span class="status-chip ${x402.configured ? '' : 'status-ready'}">${x402.configured ? '已配置' : '未配置'}</span></div>`;
+  $('#connection-status').innerHTML = `<div class="connection-row"><h3>Local test engine</h3><p>Scripted tasks, fixed synthetic data, a SQLite ledger and repeatable fault injection.<small>Simulated payments do not call on-chain contracts or send transactions.</small></p><span class="status-chip">Ready</span></div>
+    <div class="connection-row"><h3>DashScope / Qwen</h3><p>${esc(bailian.configured ? `Model settings loaded:${bailian.model || 'Qwen'}. Tasks use tool calls to access controlled data APIs.` : serverText(bailian.reason) || 'DASHSCOPE_API_KEY is not configured. Configure it to let Qwen call the controlled data tools.')}<small>${bailian.verified ? 'Connection verified.' : 'Settings are present; a model call has not necessarily been verified.'}</small></p><span class="status-chip ${bailian.configured ? '' : 'status-ready'}">${bailian.configured ? 'Configured' : 'Not configured'}</span></div>
+    <div class="connection-row"><h3>x402 / Base Sepolia</h3><p>${esc(x402.configured ? 'Wallet and merchant settings loaded. Tasks use the x402 client, merchant middleware and facilitator; the controller handles budgets and recovery.' : serverText(x402.reason) || 'Test wallet and merchant addresses are not configured.')}<small>Network:${esc(x402.network || 'eip155:84532')}. Settings checks do not verify balances, connections or transactions. Run the readiness check below.</small></p><span class="status-chip ${x402.configured ? '' : 'status-ready'}">${x402.configured ? 'Configured' : 'Not configured'}</span></div>`;
   handleModes();
   renderMandates();
   renderPreflight();
@@ -256,22 +260,22 @@ function renderConfig() {
 function renderPreflight() {
   const result = state.preflight;
   const wallet = result ? result.wallet : state.config?.wallet;
-  const address = value => /^0x[0-9a-fA-F]{40}$/.test(value || '') ? value : '尚未配置';
+  const address = value => /^0x[0-9a-fA-F]{40}$/.test(value || '') ? value : 'Not configured';
   const checks = result?.checks || {};
   const balance = /^\d+$/.test(checks.chain?.balanceMicros || '') ? money(checks.chain.balanceMicros) : '—';
-  const status = !result ? '尚未检查连接与余额' : result.ready ? '可开始单笔测试付款' : '付款准备尚未完成';
-  const detail = !result ? '配置已读取后，点击「检查连接与余额」获取当前状态。' : result.ready ? '检查时余额至少可购一份数据；这不代表已经发生或核验了链上付款。' : '根据下方检查结果补齐条件，再重新检查。不要通过重复创建任务排查未知付款。';
+  const status = !result ? 'Connections and balances not checked' : result.ready ? 'Ready for one test payment' : 'Payment setup incomplete';
+  const detail = !result ? 'Click Check connections and balances to get the current state.' : result.ready ? 'The checked balance covers at least one data item. This does not mean a payment has been made or verified.' : 'Complete the setup shown below and check again. Do not create new tasks to resolve unknown payments.';
   const rows = [
-    ['facilitator', 'Facilitator', '支持 x402 v2 / exact / Base Sepolia'],
-    ['chain', 'RPC 与测试 USDC', checks.chain?.funded ? `余额 ${balance} 测试 USDC` : `余额 ${balance} 测试 USDC，单份数据需要 0.001`],
-    ['merchant', '付费数据 API', '已返回符合授权范围的 HTTP 402 报价'],
+    ['facilitator', 'Facilitator', 'Supports x402 v2 / exact / Base Sepolia'],
+    ['chain', 'RPC and test USDC', checks.chain?.funded ? `Balance ${balance} test USDC` : `Balance ${balance} test USDC; one data item needs 0.001`],
+    ['merchant', 'Paid data API', 'Returned an HTTP 402 quote within the authorization scope'],
   ];
-  $('#preflight-status').innerHTML = `<div class="preflight-summary"><span class="status-chip ${result?.ready ? '' : 'status-ready'}">${esc(status)}</span>${result?.checkedAt ? `<time datetime="${esc(result.checkedAt)}">检查于 ${esc(time(result.checkedAt, true))}</time>` : ''}</div><p class="field-hint">${esc(detail)}</p><dl class="wallet-addresses"><div><dt>付款地址</dt><dd>${esc(address(wallet?.payer))}</dd></div><div><dt>收款地址</dt><dd>${esc(address(wallet?.payTo))}</dd></div><div><dt>网络 / 资产</dt><dd>Base Sepolia · 测试 USDC</dd></div></dl><ul class="preflight-checks">${rows.map(([key, label, success]) => {
+  $('#preflight-status').innerHTML = `<div class="preflight-summary"><span class="status-chip ${result?.ready ? '' : 'status-ready'}">${esc(status)}</span>${result?.checkedAt ? `<time datetime="${esc(result.checkedAt)}">Checked at ${esc(time(result.checkedAt, true))}</time>` : ''}</div><p class="field-hint">${esc(detail)}</p><dl class="wallet-addresses"><div><dt>Payer address</dt><dd>${esc(address(wallet?.payer))}</dd></div><div><dt>Receiver address</dt><dd>${esc(address(wallet?.payTo))}</dd></div><div><dt>Network / asset</dt><dd>Base Sepolia · test USDC</dd></div></dl><ul class="preflight-checks">${rows.map(([key, label, success]) => {
     const check = checks[key];
     const pass = check?.ok && (key !== 'chain' || check.funded);
-    const labelText = !check ? '未检查' : pass ? '通过' : check.ok && key === 'chain' ? '余额不足' : '未通过';
-    return `<li><strong>${label}</strong><span>${esc(!check ? '等待连接检查' : check.ok ? success : check.message || '连接检查未通过，请稍后重试。')}</span><b class="${pass ? 'good-text' : check ? 'bad-text' : 'muted'}">${labelText}</b></li>`;
-  }).join('')}</ul><p class="field-hint">需要测试币时，可到 <a href="https://faucet.circle.com/" target="_blank" rel="noopener noreferrer">Circle faucet</a> 选择 Base Sepolia 并填写付款地址。此处仅展示公开地址。</p>`;
+    const labelText = !check ? 'Not checked' : pass ? 'Pass' : check.ok && key === 'chain' ? 'Low balance' : 'Fail';
+    return `<li><strong>${label}</strong><span>${esc(!check ? 'Waiting for connection check' : check.ok ? success : serverText(check.message) || 'Connection check failed. Please try again.')}</span><b class="${pass ? 'good-text' : check ? 'bad-text' : 'muted'}">${labelText}</b></li>`;
+  }).join('')}</ul><p class="field-hint">Get test tokens from <a href="https://faucet.circle.com/" target="_blank" rel="noopener noreferrer">Circle faucet</a> Select Base Sepolia and enter the payer address. Only public addresses are shown here.</p>`;
 }
 async function runPreflight() {
   if (state.preflightBusy) return;
@@ -304,11 +308,11 @@ function renderChainEvidence() {
   const unknown = task.requests?.filter(request => request.status === 'unknown').length || 0;
   const verified = payments.filter(payment => paymentEvidence(task, payment)?.verified).length;
   const complete = evidence?.verified === true && !evidence.stale && payments.length > 0 && verified === payments.length && unknown === 0;
-  const message = evidence?.stale ? '任务状态或付款记录已变化，保存的证据需重新核验。请点击「核验链上交易」，不要重新付款。' : !payments.length ? '暂无已知交易哈希。未知付款请先恢复原请求，不能据此认定未付款。' : complete ? '已通过独立 RPC 核对测试 USDC 的付款人、收款人及金额。' : '付款流水是本地已知 x402 回执。点击「核验链上交易」独立查询链上 Transfer。';
+  const message = evidence?.stale ? 'Task or payment records changed. Verify the saved evidence again; do not pay again.' : !payments.length ? 'No known transaction hash. Recover the original unknown request first; a missing hash does not prove non-payment.' : complete ? 'Payer, receiver and test USDC amount checked through an independent RPC query.' : 'The ledger shows known x402 receipts. Use Verify on-chain for an independent Transfer check.';
   const error = state.evidenceErrors.get(task.id);
-  node.innerHTML = `<div class="evidence-heading"><h3>独立链上核验</h3><span class="status-chip ${complete ? '' : 'status-ready'}">${evidence?.stale ? '证据需重新核验' : `${verified} / ${payments.length} 笔已核验`}</span></div><p>${esc(message)}</p>${unknown ? `<p class="bad-text">仍有 ${unknown} 个未知付款请求，当前证据不能排除其他付款。</p>` : ''}${error ? `<p class="bad-text">${esc(error)}</p>` : ''}${evidence?.checkedAt ? `<p class="evidence-time">${evidence.stale ? '上次核验于' : '核验于'} ${esc(time(evidence.checkedAt, true))} · 仅覆盖已有交易哈希</p>` : ''}${payments.length && evidence?.checkedAt ? `<ul class="evidence-payments">${payments.map(payment => {
+  node.innerHTML = `<div class="evidence-heading"><h3>Independent on-chain check</h3><span class="status-chip ${complete ? '' : 'status-ready'}">${evidence?.stale ? 'Evidence needs a new check' : `${verified} / ${payments.length} payments checked`}</span></div><p>${esc(message)}</p>${unknown ? `<p class="bad-text">There are ${unknown} unknown payments; the current evidence cannot rule out other payments.</p>` : ''}${error ? `<p class="bad-text">${esc(error)}</p>` : ''}${evidence?.checkedAt ? `<p class="evidence-time">${evidence.stale ? 'Last checked at' : 'Checked at'} ${esc(time(evidence.checkedAt, true))} · Known transaction hashes only</p>` : ''}${payments.length && evidence?.checkedAt ? `<ul class="evidence-payments">${payments.map(payment => {
     const item = paymentEvidence(task, payment);
-    return `<li><strong>${esc(payment.asset)}</strong><span class="${item?.verified ? 'good-text' : 'bad-text'}">${item?.verified ? `RPC 已核验 · ${esc(item.confirmations)} 个确认` : esc(item?.error || '该付款尚未核验')}</span></li>`;
+    return `<li><strong>${esc(payment.asset)}</strong><span class="${item?.verified ? 'good-text' : 'bad-text'}">${item?.verified ? `RPC verified · ${esc(item.confirmations)} confirmations` : esc(item?.error || 'Payment not yet verified')}</span></li>`;
   }).join('')}</ul>` : ''}`;
 }
 async function loadChainEvidence(id) {
@@ -320,7 +324,7 @@ async function loadChainEvidence(id) {
     if (state.evidenceVersions.get(id) !== version) return;
     state.chainEvidence.set(id, evidence);
     state.evidenceErrors.delete(id);
-  } catch (error) { if (state.evidenceVersions.get(id) === version) state.evidenceErrors.set(id, `读取核验记录失败：${errorText(error)}`); }
+  } catch (error) { if (state.evidenceVersions.get(id) === version) state.evidenceErrors.set(id, `Could not load verification records:${errorText(error)}`); }
   if (state.task?.id === id) { renderChainEvidence(); if (state.tab === 'payments') renderTab(); }
 }
 async function verifyChain() {
@@ -335,7 +339,7 @@ async function verifyChain() {
   try {
     const evidence = await api(`/api/tasks/${encodeURIComponent(id)}/verify-chain`, { method: 'POST', body: '{}', timeout: 180000 });
     if (state.evidenceVersions.get(id) === version) state.chainEvidence.set(id, evidence);
-    toast(evidence.verified ? '已知付款的链上 Transfer 核验通过。' : '核验已结束，仍有未确认记录；请查看结果，不要重新付款。');
+    toast(evidence.verified ? 'Known payment Transfers verified on-chain.' : 'Check finished with unconfirmed records. Review the results; do not pay again.');
   } catch (error) { if (state.evidenceVersions.get(id) === version) state.evidenceErrors.set(id, errorText(error)); }
   finally {
     state.verifying = false;
@@ -351,20 +355,20 @@ function updateButtons() {
   const liveWithoutMandate = $('#settlement-mode')?.value === 'base-sepolia' && !$('#mandate-id')?.value;
   const waitingBudget = state.task?.status === 'waiting_budget';
   $('#run-task').disabled = !state.config || state.busy || isRunning || waitingBudget || state.mutation || liveWithoutMandate;
-  $('#run-task span').textContent = state.busy ? '正在启动…' : isRunning ? '实验运行中' : '开始实验';
+  $('#run-task span').textContent = state.busy ? 'Starting…' : isRunning ? 'Running…' : 'Run task';
   $('#revoke-task').disabled = !(isRunning || waitingBudget) || Boolean(state.task?.revokedAt) || state.mutation;
   $('#reconcile-task').disabled = !state.task || state.mutation || state.verifying || isRunning;
   $('#recover-task').hidden = !liveTask;
   $('#recover-task').disabled = !liveTask || !unknown || isRunning || state.mutation || state.verifying;
-  $('#recover-task').textContent = state.mutationAction === 'recover' ? '正在恢复…' : '恢复原请求';
+  $('#recover-task').textContent = state.mutationAction === 'recover' ? 'Recovering…' : 'Recover original request';
   $('#verify-chain').hidden = !liveTask;
   $('#verify-chain').disabled = !liveTask || !state.task?.payments?.some(payment => /^0x[0-9a-fA-F]{64}$/.test(payment.transactionHash || '')) || isRunning || state.mutation || state.verifying;
-  $('#verify-chain').textContent = state.verifying ? '正在核验…' : '核验链上交易';
+  $('#verify-chain').textContent = state.verifying ? 'Verifying…' : 'Verify on-chain';
   $('#preflight-x402').disabled = !state.config || state.preflightBusy;
-  $('#preflight-x402').textContent = state.preflightBusy ? '正在检查…' : '检查连接与余额';
+  $('#preflight-x402').textContent = state.preflightBusy ? 'Checking…' : 'Check connections and balances';
   $('#new-task').disabled = state.mutation;
   $('#run-comparison').disabled = !state.config || state.comparing;
-  $('#run-comparison').innerHTML = state.comparing ? '<span class="working-dot"></span>正在运行三组实验…' : '运行三组对照<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg>';
+  $('#run-comparison').innerHTML = state.comparing ? '<span class="working-dot"></span>Running comparison…' : 'Run comparison<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg>';
   const link = $('#export-task');
   link.classList.toggle('disabled', !state.task);
   link.setAttribute('aria-disabled', String(!state.task));
@@ -373,7 +377,7 @@ function updateButtons() {
   else link.removeAttribute('href');
 }
 function renderHistory() {
-  $('#task-history').innerHTML = state.tasks.length ? state.tasks.slice(0, 10).map((task) => `<button class="history-item ${state.task?.id === task.id ? 'selected' : ''}" data-task-id="${esc(task.id)}" title="查看 ${esc(scenarios[task.scenario]?.label || task.scenario)} 任务"><span class="history-item-title"><span class="history-main"><i class="history-dot ${esc(task.status)}"></i>${esc(scenarios[task.scenario]?.short || task.scenario || '数据任务')}</span><span class="history-status">${esc(statuses[task.status] || task.status)}</span></span><span class="history-item-sub"><span>${esc(strategies[task.strategy] || task.strategy)}</span><span>${esc(time(task.createdAt))}</span></span></button>`).join('') : '<p class="sidebar-empty">运行后，任务会保存在这里。</p>';
+  $('#task-history').innerHTML = state.tasks.length ? state.tasks.slice(0, 10).map((task) => `<button class="history-item ${state.task?.id === task.id ? 'selected' : ''}" data-task-id="${esc(task.id)}" title="View ${esc(scenarios[task.scenario]?.label || task.scenario)} Task"><span class="history-item-title"><span class="history-main"><i class="history-dot ${esc(task.status)}"></i>${esc(scenarios[task.scenario]?.short || task.scenario || 'Data task')}</span><span class="history-status">${esc(statuses[task.status] || task.status)}</span></span><span class="history-item-sub"><span>${esc(strategies[task.strategy] || task.strategy)}</span><span>${esc(time(task.createdAt))}</span></span></button>`).join('') : '<p class="sidebar-empty">Your tasks will appear here after a run.</p>';
 }
 async function refreshHistory() {
   state.tasks = await api('/api/tasks');
@@ -385,9 +389,9 @@ function emptyPanel(title, description, icon = emptyIcon) { return `<div class="
 function renderTask() {
   const task = state.task;
   const status = $('#task-status');
-  status.textContent = statuses[task?.status] || task?.status || '等待开始';
+  status.textContent = statuses[task?.status] || task?.status || 'Ready to start';
   status.className = `status-chip status-${task?.status || 'ready'}`;
-  $('#task-meta').innerHTML = task ? `<span class="mode-tag">${esc(scenarios[task.scenario]?.short || task.scenario)}</span><span class="mode-tag">${esc(strategies[task.strategy] || task.strategy)}</span><span class="mode-tag authorization-tag ${task.authorization?.verified ? '' : 'legacy'}">${task.authorization?.verified ? 'EIP-712 已验证' : '本地实验授权'}</span><span class="task-id" title="${esc(task.id)}">${esc(shortId(task.id))} · ${esc(time(task.createdAt, true))}</span>` : '<span>配置完成后开始实验。</span>';
+  $('#task-meta').innerHTML = task ? `<span class="mode-tag">${esc(scenarios[task.scenario]?.short || task.scenario)}</span><span class="mode-tag">${esc(strategies[task.strategy] || task.strategy)}</span><span class="mode-tag authorization-tag ${task.authorization?.verified ? '' : 'legacy'}">${task.authorization?.verified ? 'EIP-712 verified' : 'Local test authorization'}</span><span class="task-id" title="${esc(task.id)}">${esc(shortId(task.id))} · ${esc(time(task.createdAt, true))}</span>` : '<span>Set up and run a task.</span>';
   const previewBudget = previewBudgetMicros();
   const spent = number(task?.spentMicros), reserved = number(task?.reservedMicros), budget = task ? number(task.budgetMicros) : previewBudget, available = Math.max(0, budget - spent - reserved);
   $('#spent-value').textContent = task ? money(spent) : '0';
@@ -410,29 +414,29 @@ function renderTask() {
   $('#budget-spent').style.width = `${Math.min(100, spent / denominator * 100)}%`;
   $('#budget-reserved').style.width = `${Math.min(100, reserved / denominator * 100)}%`;
   $('#budget-track').classList.toggle('over-budget', spent > budget);
-  $('#budget-track').setAttribute('aria-label', task ? `预算 ${money(budget)} USDC，已记录支出 ${money(spent)}，预算预留 ${money(reserved)}，可用 ${money(available)}` : `任务预算 ${money(budget)} USDC，尚未开始实验`);
+  $('#budget-track').setAttribute('aria-label', task ? `Budget ${money(budget)} USDC, spent ${money(spent)}, Reserved budget ${money(reserved)}, available ${money(available)}` : `Task budget ${money(budget)} USDC, not started`);
   const warning = $('#budget-warning');
   warning.hidden = !(task && (spent > budget || reserved > 0 && !running(task)));
-  warning.textContent = spent > budget ? `客户端已确认支出超出预算 ${money(spent - budget)} USDC。`
-    : task?.settlementMode === 'base-sepolia' ? '付款待确认。系统继续对账，确认原授权过期且未使用后释放预留。'
-      : '付款待确认，预留金额仍占用预算。';
+  warning.textContent = spent > budget ? `Known spending exceeds the budget by ${money(spent - budget)} USDC.`
+    : task?.settlementMode === 'base-sepolia' ? 'Payment is unknown. Keep checking; release the reservation only after finalized proof of expiry and non-use.'
+      : 'Payment is unknown. Its reservation still uses budget.';
   const notice = $('#task-notice');
   const notices = [];
-  if (task?.error) notices.push(String(task.error));
-  if (metrics.waitingRequests) notices.push(`${metrics.waitingRequests} 个请求等待预算，释放预留后会重新检查准入条件。`);
-  if (metrics.deliveryDisputes) notices.push(`${metrics.deliveryDisputes} 个请求存在交付争议，可在「请求审计」查看证据。`);
-  if (task?.revokedAt) notices.push(`已于 ${time(task.revokedAt)} 停止新请求。此前获准的付款仍可能完成；这不是撤回已经提交的链上授权。`);
-  if (task && task.strategy !== 'controlled') notices.push('当前为对照策略：没有任务总预算控制。界面的预算用于测量超支，不会自动阻止付款。');
-  if (task?.reconciliationWarning) notices.push(task.reconciliationWarning);
+  if (task?.error) notices.push(serverText(task.error));
+  if (metrics.waitingRequests) notices.push(`${metrics.waitingRequests} request${number(metrics.waitingRequests) === 1 ? '' : 's'} waiting for budget. Admission is checked again after release.`);
+  if (metrics.deliveryDisputes) notices.push(`${metrics.deliveryDisputes} delivery dispute${number(metrics.deliveryDisputes) === 1 ? '' : 's'}. Open Request audit to inspect the evidence.`);
+  if (task?.revokedAt) notices.push(`At ${time(task.revokedAt)} new requests stopped. Already admitted payments may still finish; submitted on-chain authorizations are not recalled.`);
+  if (task && task.strategy !== 'controlled') notices.push('Comparison strategy: no task budget enforcement. The displayed budget measures overspending; it does not block payments.');
+  if (task?.reconciliationWarning) notices.push(serverText(task.reconciliationWarning));
   notice.textContent = notices.join(' ');
   notice.hidden = notices.length === 0;
   $('#event-count').textContent = task?.events?.length || 0;
   $('#request-count').textContent = task?.requests?.length || 0;
   $('#payment-count').textContent = task?.payments?.length || 0;
-  const source = task?.workload === 'hours' ? '冻结 Binance 快照' : '合成快照';
-  $('#observer-footnote').textContent = task?.settlementMode === 'base-sepolia' ? `付款记录来自 x402 回执；独立链上证据另行核验。数据源：${source}。` : `本地模拟商户账本 · 不产生链上交易 · 数据源：${source}`;
+  const source = task?.workload === 'hours' ? 'Frozen Binance snapshot' : 'Synthetic snapshot';
+  $('#observer-footnote').textContent = task?.settlementMode === 'base-sepolia' ? `Payments are from x402 receipts; on-chain evidence is checked separately. Data:${source}.` : `Local simulated merchant ledger. No on-chain transactions. Data:${source}`;
   $('.task-actions').hidden = !task;
-  if (state.view !== 'agent') $('#environment-label').textContent = task ? `${task.settlementMode === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${source}` : `${$('#settlement-mode')?.value === 'base-sepolia' ? 'Base Sepolia' : '模拟结算'} · ${currentWorkload() === 'hours' ? '冻结 Binance 快照' : '合成快照'}`;
+  if (state.view !== 'agent') $('#environment-label').textContent = task ? `${task.settlementMode === 'base-sepolia' ? 'Base Sepolia' : 'Simulated payments'} · ${source}` : `${$('#settlement-mode')?.value === 'base-sepolia' ? 'Base Sepolia' : 'Simulated payments'} · ${currentWorkload() === 'hours' ? 'Frozen Binance snapshot' : 'Synthetic snapshot'}`;
   updateButtons();
   renderAuthorizationAudit();
   renderPipeline(task);
@@ -446,25 +450,25 @@ function auditRequest(request, expanded) {
   const payment = request.paymentStatus;
   const evidence = request.deliveryEvidence;
   const finality = request.finalityEvidence;
-  const delivery = { verified:'交付已验证', disputed:'交付有争议', legacy_or_simulated:'已交付', unconfirmed:'交付待确认', not_delivered:'未交付' };
-  const check = value => value === true ? '通过' : value === false ? '缺失或未通过' : '未核验';
-  const proof = finality?.finalizedBlock ? `已查最终确认区块 #${finality.finalizedBlock.number}` : '暂无最终确认凭证';
+  const delivery = { verified:'Delivery verified', disputed:'Delivery disputed', legacy_or_simulated:'Delivered', unconfirmed:'Delivery unconfirmed', not_delivered:'Not delivered' };
+  const check = value => `<span class="${value === true ? 'good-text' : value === false ? 'bad-text' : 'muted'}">${value === true ? 'PASS' : value === false ? 'FAIL / MISSING' : 'NOT CHECKED'}</span>`;
+  const proof = finality?.finalizedBlock ? `Finalized block checked #${finality.finalizedBlock.number}` : 'No finalized proof yet';
   return `<details class="audit-request${request.deliveryStatus === 'disputed' ? ' audit-disputed' : ''}" data-request-id="${esc(request.id)}" ${expanded ? 'open' : ''}>
     <summary><strong>${esc(request.unitId || request.asset)}</strong>
-      <span>${esc(statuses[request.status] || request.status)}</span>
-      <span>${esc(delivery[request.deliveryStatus] || '交付待确认')}</span></summary>
+      <span>${esc(statuses[payment] || statuses[request.status] || request.status)}</span>
+      <span>${esc(delivery[request.deliveryStatus] || 'Delivery unconfirmed')}</span></summary>
     <dl class="audit-fields">
-      <div><dt>付款</dt><dd>${esc(statuses[payment] || '待确认')} · ${money(request.amountMicros)} USDC</dd></div>
-      <div><dt>预算预留</dt><dd>${money(request.reservedMicros)} USDC</dd></div>
-      <div><dt>返回数据</dt><dd>${check(evidence?.dataValid)}</dd></div>
-      <div><dt>商户签名收据</dt><dd>${check(evidence?.receiptValid)}</dd></div>
-      <div><dt>数据与付款绑定</dt><dd>${check(evidence?.bindingValid)}</dd></div>
-      <div><dt>链上对账</dt><dd>${esc(proof)}</dd></div>
-      <div><dt>请求尝试</dt><dd>${number(request.attempts)} 次</dd></div>
-      <div><dt>请求编号</dt><dd title="${esc(request.logicalId)}">${esc(requestLabel(request.logicalId))}</dd></div>
-      ${evidence?.dataHash ? `<div class="audit-hash"><dt>数据摘要</dt><dd><code>${esc(evidence.dataHash)}</code></dd></div>` : ''}
+      <div><dt>Payment</dt><dd>${esc(statuses[payment] || 'Pending')} · ${money(request.amountMicros)} USDC</dd></div>
+      <div><dt>Reserved budget</dt><dd>${money(request.reservedMicros)} USDC</dd></div>
+      <div><dt>Returned data</dt><dd>${check(evidence?.dataValid)}</dd></div>
+      <div><dt>Signed merchant receipt</dt><dd>${check(evidence?.receiptValid)}</dd></div>
+      <div><dt>Data-payment binding</dt><dd>${check(evidence?.bindingValid)}</dd></div>
+      <div><dt>On-chain check</dt><dd>${evidence?.simulated ? 'Not applicable (simulation)' : esc(proof)}</dd></div>
+      <div><dt>Attempts</dt><dd>${number(request.attempts)}</dd></div>
+      <div><dt>Request ID</dt><dd title="${esc(request.logicalId)}">${esc(requestLabel(request.logicalId))}</dd></div>
+      ${evidence?.dataHash ? `<div class="audit-hash"><dt>Data hash</dt><dd><code>${esc(evidence.dataHash)}</code></dd></div>` : ''}
     </dl>
-    ${evidence?.simulated ? '<p>以上为实验注入的模拟证据。</p>' : ''}
+    ${evidence?.simulated ? '<p>Simulated evidence from injected test faults.</p>' : ''}
   </details>`;
 }
 function renderTab() {
@@ -475,7 +479,7 @@ function renderTab() {
   const nearBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 45;
   const oldScroll = container.scrollTop;
   if (!task) {
-    container.innerHTML = emptyPanel('等待开始', '运行记录会显示在这里。');
+    container.innerHTML = emptyPanel('Ready to start', 'Run records will appear here.');
     return;
   }
   if (state.tab === 'events') {
@@ -483,22 +487,24 @@ function renderTab() {
     container.innerHTML = events.length ? `<ol class="event-list">${events.map((event) => {
       const type = String(event.type || 'event');
       const color = /fail|error|denied|blocked/.test(type) ? 'error' : /lost|timeout|fault|revoke|retry|unknown/.test(type) ? 'warning' : /agent|tool|start|created/.test(type) ? 'info' : '';
-      const detail = event.details && Object.keys(event.details).length ? `<details class="event-detail" data-event-id="${esc(event.id)}" ${expandedEvents.has(String(event.id)) ? 'open' : ''}><summary>详情</summary><pre>${esc(JSON.stringify(event.details, null, 2))}</pre></details>` : '';
-      return `<li class="event-item ${color}"><span class="event-marker"></span><div class="event-body"><p class="event-message">${esc(event.message || eventTypes[type] || type)}</p>${detail}</div><time class="event-time" datetime="${esc(event.at || '')}">${esc(time(event.at))}</time></li>`;
-    }).join('')}</ol>` : emptyPanel('任务已经创建', '正在等待第一条执行记录。');
+      const detail = event.details && Object.keys(event.details).length ? `<details class="event-detail" data-event-id="${esc(event.id)}" ${expandedEvents.has(String(event.id)) ? 'open' : ''}><summary>Details</summary><pre>${esc(JSON.stringify(event.details, null, 2))}</pre></details>` : '';
+      const message = eventTypes[type] || serverText(event.message) || type;
+      const unit = event.details?.unitId || event.details?.asset;
+      return `<li class="event-item ${color}"><span class="event-marker"></span><div class="event-body"><p class="event-message">${esc(message)}${unit ? ` · ${esc(unit)}` : ''}</p>${detail}</div><time class="event-time" datetime="${esc(event.at || '')}">${esc(time(event.at))}</time></li>`;
+    }).join('')}</ol>` : emptyPanel('Task created', 'Waiting for the first run event.');
     if (running(task) && nearBottom) container.scrollTop = container.scrollHeight;
     else container.scrollTop = oldScroll;
   } else if (state.tab === 'requests') {
     const requests = task.requests || [];
     container.innerHTML = requests.length ? `<div class="audit-list">${requests.map(request => auditRequest(request, expandedRequests.has(request.id))).join('')}</div>`
-      : emptyPanel('还没有数据请求', '发起请求后，这里会显示付款、预算预留与交付证据。');
+      : emptyPanel('No data requests yet', 'Payments, budget reservations and delivery evidence appear here after a request.');
     container.scrollTop = oldScroll;
   } else {
     const payments = task.payments || [];
-    container.innerHTML = payments.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">付款 / 数据</th><th scope="col">结算金额</th><th scope="col">记录时间</th><th scope="col">来源</th></tr></thead><tbody>${payments.map((payment) => {
+    container.innerHTML = payments.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">Payment / data</th><th scope="col">Amount settled</th><th scope="col">Recorded at</th><th scope="col">Source</th></tr></thead><tbody>${payments.map((payment) => {
       const tx = /^0x[a-fA-F0-9]{64}$/.test(payment.transactionHash || '') ? payment.transactionHash : null;
-      return `<tr><td><strong>${esc(payment.unitId || payment.asset || '数据请求')}</strong><span class="request-id" title="${esc(payment.id)}">${esc(String(payment.id || '').includes(':') ? requestLabel(payment.id) : String(payment.id || '').slice(-14))}</span></td><td>${money(payment.amountMicros)}<span class="simulated-label">USDC</span></td><td>${esc(time(payment.settledAt))}</td><td>${tx ? `<a class="payment-link" href="https://sepolia.basescan.org/tx/${encodeURIComponent(tx)}" target="_blank" rel="noopener noreferrer">查看链上交易</a><span class="simulated-label">${paymentEvidence(task, payment)?.verified ? 'RPC 已核验' : 'x402 回执 · 尚未核验'}</span>` : `<span class="simulated-label">${payment.simulated === false ? '已知付款回执' : '模拟商户账本'}</span>`}</td></tr>`;
-    }).join('')}</tbody></table></div>` : emptyPanel('还没有已结算付款', '只有商户确认结算后才会生成付款记录；预算预留不等于已经付款。');
+      return `<tr><td><strong>${esc(payment.unitId || payment.asset || 'Data request')}</strong><span class="request-id" title="${esc(payment.id)}">${esc(String(payment.id || '').includes(':') ? requestLabel(payment.id) : String(payment.id || '').slice(-14))}</span></td><td>${money(payment.amountMicros)}<span class="simulated-label">USDC</span></td><td>${esc(time(payment.settledAt))}</td><td>${tx ? `<a class="payment-link" href="https://sepolia.basescan.org/tx/${encodeURIComponent(tx)}" target="_blank" rel="noopener noreferrer">View transaction</a><span class="simulated-label">${paymentEvidence(task, payment)?.verified ? 'RPC verified' : 'x402 receipt · Not checked'}</span>` : `<span class="simulated-label">${payment.simulated === false ? 'Known payment receipt' : 'Simulated merchant ledger'}</span>`}</td></tr>`;
+    }).join('')}</tbody></table></div>` : emptyPanel('No settled payments yet', 'A payment record is created only after merchant-confirmed settlement. A reservation is not a payment.');
   }
 }
 function renderResult() {
@@ -509,11 +515,11 @@ function renderResult() {
   node.hidden = false;
   const assets = Array.isArray(result.assets) ? result.assets : [];
   const hours = task?.workload === 'hours';
-  const summary = typeof result.summary === 'string' ? result.summary : typeof result === 'string' ? result : '已完成当前可用数据的汇总。';
+  const summary = serverText(typeof result.summary === 'string' ? result.summary : typeof result === 'string' ? result : 'Available data has been summarized.');
   const rows = assets.map((asset) => hours
     ? `<div class="result-asset"><strong>BTC · ${esc(asset.hour ?? '')}</strong><span>$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(number(asset.close ?? asset.price))}</span><span class="${number(asset.change24h) >= 0 ? 'positive' : 'negative'}">${number(asset.change24h) >= 0 ? '+' : ''}${number(asset.change24h).toFixed(3)}% / 1h</span></div>`
     : `<div class="result-asset"><strong>${esc(asset.symbol || asset.asset)}</strong><span>$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(number(asset.price))}</span><span class="${number(asset.change24h) >= 0 ? 'positive' : 'negative'}">${number(asset.change24h) >= 0 ? '+' : ''}${number(asset.change24h).toFixed(2)}% / 24h</span></div>`).join('');
-  node.innerHTML = `<div class="result-heading"><h3>任务输出</h3></div><p class="result-summary">${esc(summary)}</p>${assets.length ? `<div class="result-data">${rows}</div>` : ''}`;
+  node.innerHTML = `<div class="result-heading"><h3>Task output</h3></div><p class="result-summary">${esc(summary)}</p>${assets.length ? `<div class="result-data">${rows}</div>` : ''}`;
 }
 function renderMetrics() {
   const task = state.task;
@@ -522,19 +528,19 @@ function renderMetrics() {
   const m = task.metrics;
   const live = task.settlementMode === 'base-sepolia';
   const metrics = [
-    { name: live ? '已知重复付款' : '重复付款', value: `${number(m.duplicatePayments)} 笔`, bad: m.duplicatePayments > 0, description: `同一逻辑请求的额外付款 ${money(m.duplicateMicros)} USDC${live ? '；不包含未知付款' : ''}` },
-    { name: '预算偏差', value: `${money(m.budgetDeviationMicros)} USDC`, bad: number(m.budgetDeviationMicros) > 0, description: '已结算金额减初始任务预算；负数表示预算余量' },
-    { name: '超出任务预算', value: `${money(m.overspendMicros)} USDC`, bad: m.overspendMicros > 0, description: live ? '按本地已知付款回执计算，未知付款未计入' : '按商户实际收款与预算的差额计算' },
-    { name: '数据交付进度', value: `${number(m.completedAssets)} / ${number(m.totalAssets) || task.assets?.length || 0}`, bad: false, description: `${number(m.blockedRequests)} 次请求被阻止；受控停止可产生部分结果` },
+    { name: live ? 'Known duplicate payments' : 'Duplicate payments', value: `${number(m.duplicatePayments)} payments`, bad: m.duplicatePayments > 0, description: `Extra payments for the same logical request: ${money(m.duplicateMicros)} USDC${live ? '; unknown payments excluded' : ''}` },
+    { name: 'Budget difference', value: `${money(m.budgetDeviationMicros)} USDC`, bad: number(m.budgetDeviationMicros) > 0, description: 'Settled amount minus initial budget; negative means budget left' },
+    { name: 'Overspending', value: `${money(m.overspendMicros)} USDC`, bad: m.overspendMicros > 0, description: live ? 'Based on known local receipts; unknown payments excluded' : 'Merchant receipts minus budget' },
+    { name: 'Delivery progress', value: `${number(m.completedAssets)} / ${number(m.totalAssets) || task.assets?.length || 0}`, bad: false, description: `${number(m.blockedRequests)} requests blocked; controlled stops may leave partial results` },
   ];
   const extras = [
-    `<span>${live ? '付款回执' : '结算'} <b>${number(m.paymentCount)}</b></span>`,
-    `<span>撤销后准入 <b class="${number(m.postRevokeAdmissions) ? 'bad-text' : ''}">${number(m.postRevokeAdmissions)}</b></span>`,
-    `<span>交付争议 <b class="${number(m.deliveryDisputes) ? 'bad-text' : ''}">${number(m.deliveryDisputes)}</b></span>`,
-    m.estimatedHumanInterventions != null ? `<span>预计需处理 <b class="${number(m.estimatedHumanInterventions) ? 'bad-text' : ''}">${number(m.estimatedHumanInterventions)}</b></span>` : '',
-    m.actualManualActions != null ? `<span>实际人工操作 <b>${number(m.actualManualActions)}</b></span>` : '',
-    `<span>${live ? '本地回执账差' : '客户端与商户账差'} <b class="${number(m.ledgerDifferenceMicros) ? 'bad-text' : ''}">${money(m.ledgerDifferenceMicros)}</b></span>`,
-    m.latencyMs != null ? `<span>耗时 <b>${(number(m.latencyMs) / 1000).toFixed(2)}s</b></span>` : '',
+    `<span>${live ? 'Payment receipts' : 'Settlements'} <b>${number(m.paymentCount)}</b></span>`,
+    `<span>Admissions after revocation <b class="${number(m.postRevokeAdmissions) ? 'bad-text' : ''}">${number(m.postRevokeAdmissions)}</b></span>`,
+    `<span>Delivery dispute <b class="${number(m.deliveryDisputes) ? 'bad-text' : ''}">${number(m.deliveryDisputes)}</b></span>`,
+    m.estimatedHumanInterventions != null ? `<span>Estimated reviews needed <b class="${number(m.estimatedHumanInterventions) ? 'bad-text' : ''}">${number(m.estimatedHumanInterventions)}</b></span>` : '',
+    m.actualManualActions != null ? `<span>Manual actions <b>${number(m.actualManualActions)}</b></span>` : '',
+    `<span>${live ? 'Local receipt difference' : 'Client-merchant difference'} <b class="${number(m.ledgerDifferenceMicros) ? 'bad-text' : ''}">${money(m.ledgerDifferenceMicros)}</b></span>`,
+    m.latencyMs != null ? `<span>Duration <b>${(number(m.latencyMs) / 1000).toFixed(2)}s</b></span>` : '',
   ].filter(Boolean).join('');
   $('#task-metrics').innerHTML = metrics.map((metric) => `<div class="metric-item"><p class="metric-label">${metric.name}</p><p class="metric-value ${metric.bad ? 'bad' : ''}">${esc(metric.value)}</p></div>`).join('') + `<div class="metrics-addendum">${extras}</div>`;
 }
@@ -558,7 +564,7 @@ function schedulePoll() {
       state.task = task;
       renderTask();
       if (tracking(task)) schedulePoll();
-      else { await refreshHistory(); if (task.settlementMode === 'base-sepolia') await loadChainEvidence(id); toast(`任务${statuses[task.status] || '已结束'}，可查看付款与交付记录。`); }
+      else { await refreshHistory(); if (task.settlementMode === 'base-sepolia') await loadChainEvidence(id); toast(`Task${statuses[task.status] || 'Finished'}. Review payment and delivery records.`); }
     } catch (error) {
       if (state.task?.id !== id) return;
       showError('#global-error', error);
@@ -589,9 +595,9 @@ async function submitTask(event) {
   try {
     const workload = currentWorkload();
     const assets = workload === 'hours' ? ['BTC'] : $$('input[name="assets"]:checked').map((input) => input.value);
-    if (workload === 'assets' && !assets.length) throw new Error('请至少选择一种需要获取的数据。');
+    if (workload === 'assets' && !assets.length) throw new Error('Choose at least one asset.');
     const prompt = $('#task-prompt').value.trim();
-    if (!prompt) throw new Error('请填写给 Agent 的任务。');
+    if (!prompt) throw new Error('Enter a task for the agent.');
     const input = { prompt, assets, workload, budgetMicros: parseMicros($('#budget').value), strategy: $('#strategy').value, scenario: $('#scenario').value, agentMode: $('#agent-mode').value, settlementMode: $('#settlement-mode').value, mandateId: $('#mandate-id').value || 'local-default' };
     const daily = $('#daily-cap')?.value.trim();
     if (daily) input.dailyCapMicros = parseDailyMicros(daily);
@@ -617,7 +623,7 @@ async function mutateTask(action) {
     const task = await api(`/api/tasks/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: '{}', timeout: action === 'recover' ? 180000 : 30000 });
     if (state.task?.id === id) { state.task = task; renderTask(); schedulePoll(); }
     await refreshHistory();
-    toast(action === 'revoke' ? '已停止新请求；此前获准或提交的付款仍可能完成。' : action === 'recover' ? task.requests?.some(request => request.status === 'unknown') ? '本次恢复仍未确认，原授权与预算预留继续保留。' : '原请求已恢复，没有新增付款授权。' : '账本核对已完成，结果已更新到任务记录。');
+    toast(action === 'revoke' ? 'New requests stopped. Already admitted or submitted payments may still finish.' : action === 'recover' ? task.requests?.some(request => request.status === 'unknown') ? 'Recovery is still unknown. Keep the original authorization and reservation.' : 'Original request recovered without a new payment authorization.' : 'Payment checks finished. Task records updated.');
     if (action === 'recover') await loadChainEvidence(id);
   } catch (error) {
     toast(errorText(error));
@@ -636,18 +642,18 @@ function merchantTotal(run) {
   return number(run.spentMicros) + number(m.ledgerDifferenceMicros);
 }
 function renderComparisonHistory() {
-  $('#comparison-history').innerHTML = state.comparisons.length ? state.comparisons.map((comparison) => `<option value="${esc(comparison.id)}" ${state.comparison?.id === comparison.id ? 'selected' : ''}>${esc(time(comparison.createdAt, true))} · ${esc(scenarios[comparison.scenario]?.short || comparison.scenario)}</option>`).join('') : '<option value="">暂无已完成实验</option>';
+  $('#comparison-history').innerHTML = state.comparisons.length ? state.comparisons.map((comparison) => `<option value="${esc(comparison.id)}" ${state.comparison?.id === comparison.id ? 'selected' : ''}>${esc(time(comparison.createdAt, true))} · ${esc(scenarios[comparison.scenario]?.short || comparison.scenario)}</option>`).join('') : '<option value="">No completed comparisons</option>';
 }
 function renderComparison() {
   comparisonOverflowObserver?.disconnect();
   const comparison = state.comparison;
   const node = $('#comparison-result');
   if (state.comparing) {
-    node.innerHTML = `<div class="empty-state">${emptyIcon}<h3>正在实际运行三组策略</h3><p>相同数据、相同故障，分别记录每组的请求与结算。完成后会显示实测结果。</p><div class="comparison-progress"><span class="working-dot"></span>结果正在生成，请保持页面打开</div></div>`;
+    node.innerHTML = `<div class="empty-state">${emptyIcon}<h3>Running all three strategies</h3><p>Each strategy uses the same data and fault. Results appear after all runs finish.</p><div class="comparison-progress"><span class="working-dot"></span>Generating results. Keep this page open.</div></div>`;
     return;
   }
   if (!comparison) {
-    node.innerHTML = emptyPanel('让策略差异出现在证据里', '先运行「响应丢失」观察重复付款，再用 0.002 USDC 的预算运行「并发请求」，比较总预算控制。');
+    node.innerHTML = emptyPanel('Compare the controls using run evidence', 'Try Lost response for duplicate payments, then Concurrent requests with a 0.002 USDC budget for budget control.');
     return;
   }
   const runs = comparison.runs || [];
@@ -657,10 +663,10 @@ function renderComparison() {
   const baseline = runs.find((run) => run.strategy === 'baseline');
   const rows = runs.map((run) => {
     const m = run.metrics || {};
-    return `<tr><td><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span></td><td>${number(m.paymentCount)}</td><td class="${number(m.duplicatePayments) ? 'bad-text' : ''}">${number(m.duplicatePayments)} 笔</td><td class="${number(m.budgetDeviationMicros) > 0 ? 'bad-text' : ''}">${money(m.budgetDeviationMicros)}</td><td class="${number(m.overspendMicros) ? 'bad-text' : ''}">${money(m.overspendMicros)}</td><td>${number(m.completedAssets)} / ${number(m.totalAssets) || 3}${m.deliveryDisputes ? `<span class="simulated-label bad-text">${number(m.deliveryDisputes)} 项争议</span>` : ''}</td><td>${number(m.postRevokeAdmissions)}</td><td><button class="button text-button" data-open-run="${esc(run.id)}">查看记录</button></td></tr>`;
+    return `<tr><td><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span></td><td>${number(m.paymentCount)}</td><td class="${number(m.duplicatePayments) ? 'bad-text' : ''}">${number(m.duplicatePayments)} payments</td><td class="${number(m.budgetDeviationMicros) > 0 ? 'bad-text' : ''}">${money(m.budgetDeviationMicros)}</td><td class="${number(m.overspendMicros) ? 'bad-text' : ''}">${money(m.overspendMicros)}</td><td>${number(m.completedAssets)} / ${number(m.totalAssets) || 3}${m.deliveryDisputes ? `<span class="simulated-label bad-text">${number(m.deliveryDisputes)} disputes</span>` : ''}</td><td>${number(m.postRevokeAdmissions)}</td><td><button class="button text-button" data-open-run="${esc(run.id)}">View records</button></td></tr>`;
   }).join('');
-  const summary = controlled && baseline ? `本轮完整控制器：重复付款 ${number(controlled.metrics?.duplicatePayments)} 笔，超支 ${money(controlled.metrics?.overspendMicros)} USDC，交付 ${number(controlled.metrics?.completedAssets)} / ${number(controlled.metrics?.totalAssets) || 3} 份数据。逐次付款基线：重复付款 ${number(baseline.metrics?.duplicatePayments)} 笔，超支 ${money(baseline.metrics?.overspendMicros)} USDC。` : '以上指标根据本轮任务请求与独立商户账本计算。';
-  node.innerHTML = `<div class="comparison-header"><div><h3>${esc(scenarios[comparison.scenario]?.label || comparison.scenario)}</h3><p>${esc(time(comparison.createdAt, true))} · 统一预算 ${money(budget)} USDC · 固定合成数据</p></div><span class="status-chip">本地模拟结果</span></div><div class="comparison-chart"><div class="chart-topline"><strong>商户实际收款 / USDC</strong><span class="chart-budget-legend"><i></i>任务预算 ${money(budget)}</span></div>${runs.map((run) => `<div class="chart-row"><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span><div class="chart-lane" role="img" aria-label="${esc(strategies[run.strategy])}：商户收款 ${money(merchantTotal(run))} USDC，预算 ${money(budget)}"><div class="chart-bar ${esc(run.strategy)}" style="width:${Math.min(100, merchantTotal(run) / maximum * 100)}%"></div><span class="chart-budget-line" style="left:${Math.min(100, budget / maximum * 100)}%"></span></div><span class="chart-value">${money(merchantTotal(run))}</span></div>`).join('')}</div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">支付策略</th><th scope="col">付款数</th><th scope="col">重复付款</th><th scope="col">预算偏差 / USDC</th><th scope="col">超支 / USDC</th><th scope="col">交付数据</th><th scope="col">撤销后准入</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table></div><p class="comparison-summary">${esc(summary)} 预算偏差 = 已结算金额 − 初始预算；部分完成可能是预算或撤销策略主动停止的结果。</p>`;
+  const summary = controlled && baseline ? `Full controller: duplicate payments ${number(controlled.metrics?.duplicatePayments)} payments; overspending ${money(controlled.metrics?.overspendMicros)} USDC; delivered ${number(controlled.metrics?.completedAssets)} / ${number(controlled.metrics?.totalAssets) || 3} data items. Baseline duplicate payments: ${number(baseline.metrics?.duplicatePayments)} payments; overspending ${money(baseline.metrics?.overspendMicros)} USDC.` : 'Metrics use task requests and the separate merchant ledger for this run.';
+  node.innerHTML = `<div class="comparison-header"><div><h3>${esc(scenarios[comparison.scenario]?.label || comparison.scenario)}</h3><p>${esc(time(comparison.createdAt, true))} · Test budget ${money(budget)} USDC · Fixed synthetic data</p></div><span class="status-chip">Local simulation results</span></div><div class="comparison-chart"><div class="chart-topline"><strong>Merchant receipts / USDC</strong><span class="chart-budget-legend"><i></i>Task budget ${money(budget)}</span></div>${runs.map((run) => `<div class="chart-row"><span class="chart-label"><i class="strategy-marker ${esc(run.strategy)}"></i>${esc(strategies[run.strategy] || run.strategy)}</span><div class="chart-lane" role="img" aria-label="${esc(strategies[run.strategy])}: Merchant paid ${money(merchantTotal(run))} USDC, Budget ${money(budget)}"><div class="chart-bar ${esc(run.strategy)}" style="width:${Math.min(100, merchantTotal(run) / maximum * 100)}%"></div><span class="chart-budget-line" style="left:${Math.min(100, budget / maximum * 100)}%"></span></div><span class="chart-value">${money(merchantTotal(run))}</span></div>`).join('')}</div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">Payment strategy</th><th scope="col">Payments</th><th scope="col">Duplicate payments</th><th scope="col">Budget difference / USDC</th><th scope="col">Overspending / USDC</th><th scope="col">Delivered data</th><th scope="col">Admissions after revocation</th><th scope="col">Action</th></tr></thead><tbody>${rows}</tbody></table></div><p class="comparison-summary">${esc(summary)} Budget difference = Settled amount − Initial budget. Budget or revocation controls may stop a task with partial results.</p>`;
   labelComparisonOverflow();
 }
 function labelComparisonOverflow() {
@@ -668,7 +674,7 @@ function labelComparisonOverflow() {
   if (!region) return;
   region.tabIndex = 0;
   region.setAttribute('role', 'region');
-  region.setAttribute('aria-label', '三种策略指标表，可横向滚动');
+  region.setAttribute('aria-label', 'Three-strategy metrics table; scroll horizontally');
   region.addEventListener('keydown', (event) => {
     if (event.target !== region || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
@@ -676,7 +682,7 @@ function labelComparisonOverflow() {
   });
   const hint = document.createElement('p');
   hint.className = 'table-scroll-hint';
-  hint.textContent = '横向滚动查看撤销准入与任务记录；聚焦表格后可用左右方向键。';
+  hint.textContent = 'Scroll horizontally for admissions and task records. Use left and right arrow keys when the table is focused.';
   hint.hidden = true;
   region.before(hint);
   const update = () => { hint.hidden = region.scrollWidth <= region.clientWidth + 1; };
@@ -689,7 +695,7 @@ async function runComparison(event) {
   if (state.comparing) return;
   $('#compare-error').hidden = true;
   try {
-    const input = { scenario: $('#compare-scenario').value, budgetMicros: parseMicros($('#compare-budget').value), assets: ['BTC', 'ETH', 'SOL'], prompt: '获取 BTC、ETH、SOL 的市场快照，比较 24 小时变化，并总结数据结果。' };
+    const input = { scenario: $('#compare-scenario').value, budgetMicros: parseMicros($('#compare-budget').value), assets: ['BTC', 'ETH', 'SOL'], prompt: 'Get BTC, ETH and SOL market snapshots, compare their 24-hour changes, and summarize the results.' };
     state.comparing = true;
     updateButtons();
     renderComparison();
@@ -698,17 +704,18 @@ async function runComparison(event) {
     if (!Array.isArray(state.comparisons)) state.comparisons = state.comparisons.comparisons || [];
     renderComparisonHistory();
     await refreshHistory();
-    toast('三组实验已完成，可以逐项查看任务记录。');
+    toast('Comparison finished. Open each task to inspect its records.');
   } catch (error) { showError('#compare-error', error); }
   finally { state.comparing = false; updateButtons(); renderComparison(); }
 }
 async function refreshConfig() {
   state.config = await api('/api/config');
   for (const scenario of state.config.scenarios.filter(item => item.id.startsWith('stress_'))) {
-    scenarios[scenario.id] = { ...scenario, short:scenario.label };
+    const copy = stressScenarios[scenario.id];
+    scenarios[scenario.id] = { ...scenario, ...(copy || { label: scenario.id, short: scenario.id, description: serverText(scenario.description) }) };
     for (const id of ['scenario', 'compare-scenario']) {
       if ($(`#${id} option[value="${scenario.id}"]`)) continue;
-      const option = new Option(scenario.label, scenario.id);
+      const option = new Option(scenarios[scenario.id].label, scenario.id);
       option.dataset.simulatedOnly = 'true';
       $(`#${id}`).add(option);
     }
@@ -716,7 +723,7 @@ async function refreshConfig() {
   renderConfig();
   const indicator = $('#server-indicator');
   indicator.className = 'connection-indicator connected';
-  indicator.innerHTML = '<i></i>本地服务已连接';
+  indicator.innerHTML = '<i></i>Local server connected';
   $('#global-error').hidden = true;
 }
 async function initialize() {
@@ -738,7 +745,7 @@ async function initialize() {
     if (pending) await selectTask(pending.id);
   } catch (error) {
     $('#server-indicator').className = 'connection-indicator offline';
-    $('#server-indicator').innerHTML = '<i></i>本地服务暂不可用';
+    $('#server-indicator').innerHTML = '<i></i>Local server unavailable';
     showError('#global-error', error);
   }
 }
@@ -765,7 +772,7 @@ $('#reconcile-task').addEventListener('click', () => mutateTask('reconcile'));
 $('#recover-task').addEventListener('click', () => mutateTask('recover'));
 $('#verify-chain').addEventListener('click', verifyChain);
 $('#preflight-x402').addEventListener('click', runPreflight);
-$('#new-task').addEventListener('click', () => { ++state.loadVersion; stopPolling(); state.task = null; $('#form-error').hidden = true; setTab('events'); renderTask(); $('#task-prompt').focus(); toast('已进入新任务配置；历史记录仍保存在左侧。'); });
+$('#new-task').addEventListener('click', () => { ++state.loadVersion; stopPolling(); state.task = null; $('#form-error').hidden = true; setTab('events'); renderTask(); $('#task-prompt').focus(); toast('Ready for a new task. Previous records remain in the sidebar.'); });
 $('#refresh-history').addEventListener('click', () => refreshHistory().catch((error) => toast(errorText(error))));
 $('#mobile-history-toggle').addEventListener('click', () => { const expanded = $('#mobile-history-toggle').getAttribute('aria-expanded') !== 'true'; $('#mobile-history-toggle').setAttribute('aria-expanded', String(expanded)); $('.sidebar').classList.toggle('history-open', expanded); if (expanded) { refreshHistory().catch((error) => toast(errorText(error))); $('.sidebar-history').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } });
 $('#task-history').addEventListener('click', (event) => { const button = event.target.closest('[data-task-id]'); if (button) selectTask(button.dataset.taskId, matchMedia('(max-width: 820px)').matches); });
@@ -774,14 +781,18 @@ $('#tab-content').addEventListener('click', (event) => { if (!event.target.close
 $('.tabs').addEventListener('keydown', (event) => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const tabs = ['events', 'requests', 'payments']; const index = tabs.indexOf(state.tab); setTab(event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[2] : tabs[(index + (event.key === 'ArrowRight' ? 1 : 2)) % 3], true); });
 $('#comparison-history').addEventListener('change', (event) => { state.comparison = state.comparisons.find((item) => item.id === event.target.value) || null; renderComparison(); });
 $('#comparison-result').addEventListener('click', (event) => { const button = event.target.closest('[data-open-run]'); if (button) selectTask(button.dataset.openRun, true); });
-$('#refresh-config').addEventListener('click', async () => { const button = $('#refresh-config'); button.disabled = true; try { await refreshConfig(); toast('配置状态已刷新。'); } catch (error) { showError('#global-error', error); } finally { button.disabled = false; } });
+$('#refresh-config').addEventListener('click', async () => { const button = $('#refresh-config'); button.disabled = true; try { await refreshConfig(); toast('Settings refreshed.'); } catch (error) { showError('#global-error', error); } finally { button.disabled = false; } });
 window.addEventListener('hashchange', updateView);
 window.addEventListener('beforeunload', stopPolling);
 initialize();
 
 function renderAuthorizationAudit() {
   const chain = state.task?.authorization?.chain || [];
-  $('#authorization-chain').innerHTML = chain.length ? `<table><thead><tr><th>授权 / 父级</th><th>受托地址</th><th>累计上限</th><th>分配给下级</th><th>累计支出</th><th>在途预留</th><th>状态</th></tr></thead><tbody>${[...chain].reverse().map(item => `<tr><td>${esc(item.id)} / ${esc(item.hierarchy?.parentId || '用户授权')}</td><td>${esc(item.hierarchy?.delegate || item.agentId)}</td><td>${item.budget ? money(item.budget.capMicros) : '单层授权'}</td><td>${money(item.budget?.allocatedMicros)}</td><td>${money(item.budget?.spentMicros)}</td><td>${money(item.budget?.reservedMicros)}</td><td>${item.effectiveRevoked ? '已撤销' : '有效期截止 '+esc(item.expiresAt || '')}</td></tr>`).join('')}</tbody></table>` : '<p>选择已导入签名授权的任务后查看授权链。</p>';
+  const shortAddress = value => /^0x[0-9a-fA-F]{40}$/.test(value || '') ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+  $('#authorization-chain').innerHTML = chain.length ? `<div class="table-scroll"><table><caption>All amounts in USDC. Parent spending includes child tasks.</caption><thead><tr><th scope="col">Authorization / parent</th><th scope="col">Delegate</th><th scope="col">Budget cap</th><th scope="col">Allocated</th><th scope="col">Spent</th><th scope="col">Reserved</th><th scope="col">Status</th></tr></thead><tbody>${[...chain].reverse().map(item => {
+    const delegate = item.hierarchy?.delegate || item.agentId;
+    return `<tr><td><strong>${esc(item.id)}</strong><small>${esc(item.hierarchy?.parentId || 'User authorization')}</small></td><td title="${esc(delegate)}">${esc(shortAddress(delegate))}</td><td>${item.budget ? money(item.budget.capMicros) : '—'}</td><td>${money(item.budget?.allocatedMicros)}</td><td>${money(item.budget?.spentMicros)}</td><td>${money(item.budget?.reservedMicros)}</td><td title="${esc(item.expiresAt || '')}">${item.effectiveRevoked ? 'Revoked' : item.expiresAt ? `Until ${esc(time(item.expiresAt, true))}` : 'No expiry set'}</td></tr>`;
+  }).join('')}</tbody></table></div>` : '<p>Select a task with a signed authorization to view its chain.</p>';
   const filter = $('#audit-filter').value;
   const tasks = new Map(state.tasks.map(task => [task.id,task]));
   if (state.task) tasks.set(state.task.id,state.task);
@@ -789,7 +800,9 @@ function renderAuthorizationAudit() {
     const status = request.deliveryStatus === 'disputed' ? 'disputed' : request.status;
     return ['unknown','waiting_budget','disputed'].includes(status) && (filter === 'all' || filter === status);
   }).map(request => `<div><button class="button text-button" data-audit-task="${esc(task.id)}">${esc(task.id)} · ${esc(request.unitId || request.asset)}</button>${auditRequest(request,false)}</div>`));
-  $('#audit-exceptions').innerHTML = rows.join('') || '<p>当前历史记录中没有匹配异常。</p>';
+  const openRequests = new Set([...$('#audit-exceptions').querySelectorAll('details[open][data-request-id]')].map(node => node.dataset.requestId));
+  $('#audit-exceptions').innerHTML = rows.join('') || '<p>No matching issues in task history.</p>';
+  for (const node of $('#audit-exceptions').querySelectorAll('details[data-request-id]')) node.open = openRequests.has(node.dataset.requestId);
 }
 $('#audit-filter').addEventListener('change',renderAuthorizationAudit);
 $('#audit-exceptions').addEventListener('click',event => {

@@ -177,6 +177,27 @@
 .audit-request>p{padding:0 14px 12px;margin:0;font-size:14px;color:#4e634e}
 @media(max-width:480px){.audit-fields{grid-template-columns:1fr}.audit-request summary>span{margin-inline-start:8px}}
 
-#authorization-audit { overflow-x: auto; margin-block: 1rem; }
-#authorization-audit table { width: 100%; border-collapse: collapse; }
-#authorization-audit th, #authorization-audit td { padding: .65rem; text-align: left; overflow-wrap: anywhere; }
+#authorization-audit { min-width: 0; margin: 16px 23px; padding: 14px; }
+#authorization-audit > summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+#authorization-audit .table-scroll { margin-block: 12px; }
+#authorization-audit table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 12px; }
+#authorization-audit caption { text-align: left; color: var(--muted); padding-bottom: 10px; }
+#authorization-audit th, #authorization-audit td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+#authorization-audit th { background: var(--sage); line-height: 1.4; }
+#authorization-audit td:nth-child(n+3):nth-child(-n+6) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#authorization-audit td small { display: block; color: var(--muted); }
+#authorization-audit td:last-child { white-space: nowrap; }
+#authorization-audit label { display: block; margin: 12px 0 6px; }
+#audit-filter { max-width: 260px; margin-bottom: 12px; }
+#audit-exceptions > div + div { margin-top: 12px; }
+#audit-exceptions > div > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.audit-request summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.audit-request summary > span { margin-inline-start: 0; }
+.audit-request summary::before { content: '▸'; }
+.audit-request[open] summary::before { content: '▾'; }
+.task-actions { flex-wrap: wrap; }
+.pipeline-step b { white-space: normal; }
+.history-item-title { flex-wrap: wrap; }
+.status-disputed { background: var(--red-wash); color: var(--red); }
+.status-waiting_budget { background: var(--orange-wash); color: var(--orange); }
+@media(max-width:600px) { #authorization-audit { margin-inline: 20px; padding: 12px; } .main-nav { flex-wrap: wrap; } .nav-item { min-width: 40%; } }

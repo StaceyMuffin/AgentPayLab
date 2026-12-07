@@ -1,3 +1,8 @@
+# Track only the code directory and repository configuration.
+/*
+!/.gitignore
+!/codes/
+
+# Ignore local system files and dependencies.
 .DS_Store
 node_modules/
-**/node_modules/
