@@ -1,5 +1,0 @@
-# MSBD5017 AgentPay Lab 项目交接入口
-
-> **交接摘要（接手者与 Agent 请先读）**：本项目的可运行代码位于 `codes/`，目前已形成可独立运行的 Agent 付费可靠性课程原型，包括中文 Web 实验台、Express/SQLite 任务引擎、三层预算和原子预留、确定性幂等 nonce、unknown 付款 fail-closed 与原授权恢复、EIP-712 AgentMandate 与签名撤销、审计/导出/统计、合成资产及冻结 Binance 小时线负载、三策略 × 六场景模拟对照、可选百炼 Qwen 受信工具调用，以及官方 x402 v2 + Base Sepolia 测试 USDC 买方、商户、facilitator、RPC Transfer 核验和 pending 对账；当前自动测试 99/99 通过，post-mandate 正常三资产真链验收 3/3 通过，五类真链故障虽已执行但只有撤销场景完整通过，超时与并发各恢复一笔延迟结算，另有九个未使用授权保持 pending，24 根小时线真链验收尚未完成，因此不得把模拟、自动测试或“已执行”写成“五类真链全部通过”。接手者或自己的 Agent 应先进入 `codes/`，依次阅读 [代码 README](codes/README.md)、[项目内容清单](codes/PROJECT_INVENTORY.md)、[测试矩阵](codes/TESTING.md)、[老师反馈落实清单](codes/TEACHER_FEEDBACK_IMPLEMENTATION.md)、[实现契约](codes/CONTRACT.md)、[状态机](codes/STATE.md)、[签名授权说明](codes/MANDATE.md)、[数据说明](codes/DATA.md)、[证据索引](codes/reports/README.md)和[开发日志](codes/DEVLOG.md)，然后先运行 `npm test`，默认使用 `npm start` 与模拟模式；只有得到明确测试币付款授权后才能使用 `--pay`，不得读取或输出 `.env` 中的私钥/API key，不得通过换 ID、重签或删除 pending 来处理 unknown，且任何功能、测试或实验结论变化都必须同步更新上述文档。
-
-项目提案、老师反馈、汇报要求和中英文中期报告保存在本目录；应用安装、配置和运行命令以 [codes/README.md](codes/README.md) 为准。
