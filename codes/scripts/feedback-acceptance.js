@@ -8,7 +8,7 @@ import { merchantResponse } from './example-receipt-merchant.js';
 import { checkDelivery } from '../server/delivery-receipt.js';
 import { STRESS_SCENARIOS } from '../server/stress.js';
 
-const directory=resolve(process.argv[2] || '../期末汇报/feedback-acceptance-2026-12-04');
+const directory=resolve(process.argv[2] || '../final-presentation/feedback-acceptance-2026-12-04');
 mkdirSync(directory,{recursive:true});
 const accounts=['61','62','63'].map(byte=>privateKeyToAccount(`0x${byte.repeat(32)}`));
 let nonce=0;

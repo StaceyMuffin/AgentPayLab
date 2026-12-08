@@ -1,6 +1,6 @@
 # 项目内容与实现清单
 
-本文档回答三个问题：项目目录里有什么、每部分负责什么、当前实际实现到什么程度。运行命令见 [README.md](README.md)，测试矩阵见 [TESTING.md](TESTING.md)，老师反馈落实情况见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)。
+本文档回答三个问题：项目目录里有什么、每部分负责什么、当前实际实现到什么程度。运行命令见 [README.md](README.en.md)，测试矩阵见 [TESTING.md](TESTING.md)，老师反馈落实情况见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)。
 
 ## 1. 当前项目定位
 
@@ -80,7 +80,7 @@ AgentPay Lab 是一个本地单机课程实验原型，用于研究 AI Agent 购
 | `scripts/lib/statistics.js` | 重复实验的参数校验和统计汇总 |
 | `scripts/sanitize-public.js` / `npm run sanitize` | 公开前替换地址、交易哈希和本机秘密值 |
 | `scripts/check-secrets.js` / `npm run secrets:check` | 检查公开文件的潜在秘密或公开标识 |
-| `启动实验台.command` | macOS 双击启动入口 |
+| `start-lab.command` | macOS 双击启动入口 |
 
 ### 3.4 数据、示例与运行状态
 
@@ -96,7 +96,7 @@ AgentPay Lab 是一个本地单机课程实验原型，用于研究 AI Agent 购
 | `.env` | 本机秘密配置，gitignored，不得提交或写入文档 |
 | `.env.example` | 不含秘密的配置模板 |
 
-SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 中文说明与不可修改例外见 [JSON_中文说明.md](JSON_中文说明.md)。
+SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 中文说明与不可修改例外见 [JSON_METADATA.md](JSON_METADATA.md)。
 
 ### 3.5 测试与实验产物
 
@@ -111,7 +111,7 @@ SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 
 
 | 文档 | 回答的问题 |
 | --- | --- |
-| [README.md](README.md) | 如何安装、运行、演示，以及项目总入口 |
+| [README.md](README.en.md) | 如何安装、运行、演示，以及项目总入口 |
 | [PROJECT_INVENTORY.md](PROJECT_INVENTORY.md) | 项目包含什么、每个模块和目录负责什么 |
 | [TESTING.md](TESTING.md) | 99 项测试如何分组、覆盖什么、哪些不是真链证据 |
 | [CONTRACT.md](CONTRACT.md) | 代码必须满足的实现契约、API 和字段 |
@@ -120,7 +120,7 @@ SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 
 | [DATA.md](DATA.md) | 数据来源、时间窗、哈希与可复现性 |
 | [MERGE.md](MERGE.md) | 合并来源、自研/移植边界和口径变化 |
 | [DEVLOG.md](DEVLOG.md) | 按时间记录代码、实验和文档变化 |
-| [JSON_中文说明.md](JSON_中文说明.md) | JSON 中文首字段规则与不可修改例外 |
+| [JSON_METADATA.md](JSON_METADATA.md) | JSON 中文首字段规则与不可修改例外 |
 | [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md) | 老师反馈逐项是否实现、代码位置和证据等级 |
 | [../Interim_Presentation_Report_CN.md](../Interim_Presentation_Report_CN.md) | 中文中期报告、实验结果和真链附录 |
 

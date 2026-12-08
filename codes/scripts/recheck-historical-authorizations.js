@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { reconcileFinalizedAuthorization, chainClient } from '../server/chain.js';
 
-const output = resolve(process.argv[2] || '../期末汇报/feedback-acceptance-2026-12-04/history-recheck.json');
+const output = resolve(process.argv[2] || '../final-presentation/feedback-acceptance-2026-12-04/history-recheck.json');
 const report = JSON.parse(readFileSync('reports/live-acceptance-faults.json','utf8'));
 const taskIds = new Set(report.results.map(item => item.taskId));
 const results = [];

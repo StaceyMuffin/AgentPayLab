@@ -8,6 +8,6 @@
 - `.impeccable/design.json`：由设计工具的固定 schema 管理；文件内部已经包含中文 `description` 和中文颜色显示名，但不增加未知顶层字段。
 - `fixtures/raw-binance-btcusd-1h-2026-11-07_2026-11-13.json`：这是 Binance 原始数组响应的不可变归档，其原始 SHA-256 用于来源核验。插入说明元素会改变数组结构和原始哈希。对应中文来源、时间窗和哈希见 [DATA.md](DATA.md)。
 
-`package.json` 已加入 `_中文说明`，npm 会忽略该自定义阅读字段；需要理解各命令时请看 [README.md](README.md)。
+`package.json` 已加入 `_中文说明`，npm 会忽略该自定义阅读字段；需要理解各命令时请看 [README.zh-CN.md](README.zh-CN.md)。
 
 CSV 文件同样不插入注释行，以保持 Excel 和统计脚本可直接读取；各 CSV 的中文口径见 [reports/README.md](reports/README.md)。

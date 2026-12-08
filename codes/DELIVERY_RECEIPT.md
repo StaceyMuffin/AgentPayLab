@@ -25,10 +25,10 @@
 
 ## 独立验证与互操作样例（2026-12-04）
 
-机器可读格式见 schemas/delivery-v1.schema.json。schema 校验字段结构，密码学验证还需受信签名地址、原请求绑定和返回数据。执行 npm run feedback:check 后，父目录期末汇报/feedback-acceptance-2026-12-04/ 中生成 trusted-request.json、example-data.json 和 merchant-response.json。
+机器可读格式见 schemas/delivery-v1.schema.json。schema 校验字段结构，密码学验证还需受信签名地址、原请求绑定和返回数据。执行 npm run feedback:check 后，父目录final-presentation/feedback-acceptance-2026-12-04/ 中生成 trusted-request.json、example-data.json 和 merchant-response.json。
 
 在 codes/ 中执行以下命令可离线验证样例。退出码 0 表示数据、商户签名及付款绑定均通过，退出码 1 表示缺失、无效或输入错误。
 
-    npm run receipt:verify -- ../期末汇报/feedback-acceptance-2026-12-04/trusted-request.json ../期末汇报/feedback-acceptance-2026-12-04/merchant-response.json
+    npm run receipt:verify -- ../final-presentation/feedback-acceptance-2026-12-04/trusted-request.json ../final-presentation/feedback-acceptance-2026-12-04/merchant-response.json
 
 scripts/example-receipt-merchant.js 提供独立的协议签发实现，输入受信请求与数据文件，并通过 RECEIPT_EXAMPLE_KEY 指定测试签名私钥。该示例生成测试结算响应，签名证明指定商户对响应的绑定，链上支出核验使用独立 RPC 流程。test/receipt-interoperability.test.js 检查独立实现和离线验证器，以及数据、金额、资源、签名人与缺失回执的反例。

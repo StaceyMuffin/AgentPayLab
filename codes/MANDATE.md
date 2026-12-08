@@ -132,4 +132,4 @@ v2 taskCapMicros 同时作为该授权整个生命周期内的累计额度，覆
 
 第一版接入实验工作台受信 scripted/bailian/openai 任务入口，通过 mandate ID 区分子级额度，agentId 继续绑定执行器类型。GET /api/mandates 返回父子绑定及累计预算，任务查询和 JSON 导出包含 authorization.chain。现有 Qwen 自由对话仍使用会话预算。
 
-从 codes/ 执行 npm run feedback:check，将可导入的测试授权和验收材料写入父目录的期末汇报文件夹。示例私钥仅用于本地测试，验收脚本不发送链上付款。运行 npm test 可验证并发限额、撤销、HTTP 导入、重启及安全释放。
+从 codes/ 执行 npm run feedback:check，将可导入的测试授权和验收材料写入父目录的 final-presentation 文件夹。示例私钥仅用于本地测试，验收脚本不发送链上付款。运行 npm test 可验证并发限额、撤销、HTTP 导入、重启及安全释放。
