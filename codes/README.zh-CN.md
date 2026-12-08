@@ -1,6 +1,6 @@
 # AgentPay Lab
 
-[English](README.en.md) | [中文](README.zh-CN.md)
+[English](README.md) | [中文](README.zh-CN.md)
 
 AgentPay Lab 是 MSBD5017 课程项目，研究 AI Agent 购买付费 API 服务时的预算控制、支付恢复与交付审计。系统结合任务预算、签名支出授权、分层委托和交付验证，使用 Node.js、Express、SQLite 与 x402 v2 SDK 实现。
 
@@ -13,6 +13,7 @@ AgentPay Lab 是 MSBD5017 课程项目，研究 AI Agent 购买付费 API 服务
 在仓库根目录执行：
 
 ```sh
+node --version   # 需要 22.13.0 或更新版本
 cd codes
 npm ci --ignore-scripts
 cp .env.example .env

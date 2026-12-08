@@ -1,6 +1,6 @@
 # AgentPay Lab
 
-[English](README.en.md) | [Chinese](README.zh-CN.md)
+[English](README.md) | [Chinese](README.zh-CN.md)
 
 AgentPay Lab is an MSBD5017 course project for controlled purchases of paid API services by AI agents. It combines task budgets, signed spending mandates, hierarchical delegation, payment recovery and delivery auditing. The implementation uses Node.js, Express, SQLite and the x402 v2 SDK.
 
@@ -13,6 +13,7 @@ Requirements: **Node.js 22.13.0 or later** and npm. Dependency installation requ
 From the repository root:
 
 ```sh
+node --version   # must be 22.13.0 or later
 cd codes
 npm ci --ignore-scripts
 cp .env.example .env

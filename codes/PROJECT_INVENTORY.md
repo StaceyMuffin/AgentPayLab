@@ -1,6 +1,6 @@
 # 项目内容与实现清单
 
-本文档回答三个问题：项目目录里有什么、每部分负责什么、当前实际实现到什么程度。运行命令见 [README.md](README.en.md)，测试矩阵见 [TESTING.md](TESTING.md)，老师反馈落实情况见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)。
+本文档回答三个问题：项目目录里有什么、每部分负责什么、当前实际实现到什么程度。运行命令见 [README.md](README.md)，测试矩阵见 [TESTING.md](TESTING.md)，老师反馈落实情况见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)。
 
 ## 1. 当前项目定位
 
@@ -111,7 +111,7 @@ SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 
 
 | 文档 | 回答的问题 |
 | --- | --- |
-| [README.md](README.en.md) | 如何安装、运行、演示，以及项目总入口 |
+| [README.md](README.md) | 如何安装、运行、演示，以及项目总入口 |
 | [PROJECT_INVENTORY.md](PROJECT_INVENTORY.md) | 项目包含什么、每个模块和目录负责什么 |
 | [TESTING.md](TESTING.md) | 99 项测试如何分组、覆盖什么、哪些不是真链证据 |
 | [CONTRACT.md](CONTRACT.md) | 代码必须满足的实现契约、API 和字段 |
