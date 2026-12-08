@@ -220,7 +220,21 @@ npm run mandate:revoke -- signed-mandate.json --out revocation.json
 | `data/` | 本地 SQLite 状态、付款授权材料及链上证据。 |
 | `fixtures/`、`reports/` | 冻结数据与归档实验记录。 |
 
-详细说明：[mandate 授权](MANDATE.md)、[交付回执](DELIVERY_RECEIPT.md)、[状态流转](STATE.md)、[数据来源](DATA.md)、[Agent 工具](AGENT_TOOLS.md)、[API 与不变量](CONTRACT.md)、[报告归档](reports/README.md)。旧日志与带日期报告描述各自版本的观察，上述命令对应当前实现。
+详细说明：[mandate 授权](MANDATE.md)、[交付回执](DELIVERY_RECEIPT.md)、[状态流转](STATE.md)、[数据来源](DATA.md)、[Agent 工具](AGENT_TOOLS.md)、[API 与不变量](CONTRACT.md)、[报告归档](reports/README.md)、[测试覆盖](TESTING.md)、[项目结构索引](PROJECT_INVENTORY.md)、[JSON 字段约定](JSON_METADATA.md)。旧日志与带日期报告描述各自版本的观察，上述命令对应当前实现。
+
+### 本地笔记
+
+`local-notes/` 不随仓库发布（已加入 `.gitignore`），只在本机保留，用于团队内部的过程记录：
+
+| 文件 | 内容 |
+| --- | --- |
+| `DEVLOG.md` | 按时间顺序记录的开发日志：改了什么代码、跑了什么命令、发现了什么问题。 |
+| `MERGE.md` | 多人分支合并时的来源说明：哪部分是自研、哪部分是移植、合并时口径有什么变化。 |
+| `DIRECTION.md` | 产品方向和设计理念的讨论记录，不是接口文档。 |
+| `DESIGN.md` | 前端视觉规范草稿：配色、间距等设计 token。 |
+| `TEACHER_FEEDBACK_IMPLEMENTATION.md` | 逐条对照老师反馈意见，记录每一条是否已落实、对应哪处代码、证据强弱。 |
+
+这些文件只是写作过程的痕迹，不影响任何人运行或理解代码；评审代码行为时请以仓库里实际发布的文档（上表）和源码为准。
 
 ## 9. 适用范围与常见问题
 

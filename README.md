@@ -220,7 +220,21 @@ The archived testnet observations do not establish completion of the 24-candle w
 | `data/` | Local SQLite state, authorization material and chain evidence. |
 | `fixtures/`, `reports/` | Frozen data and archived experiment records. |
 
-Detailed references: [mandates](MANDATE.md), [delivery receipts](DELIVERY_RECEIPT.md), [state transitions](STATE.md), [data provenance](DATA.md), [agent tools](AGENT_TOOLS.md), [API and invariants](CONTRACT.md), and [report archive](reports/README.md). Older logs and dated reports describe their own snapshots; the commands above describe the current implementation.
+Detailed references: [mandates](MANDATE.md), [delivery receipts](DELIVERY_RECEIPT.md), [state transitions](STATE.md), [data provenance](DATA.md), [agent tools](AGENT_TOOLS.md), [API and invariants](CONTRACT.md), [report archive](reports/README.md), [test coverage](TESTING.md), [repo structure index](PROJECT_INVENTORY.md), and [JSON field convention](JSON_METADATA.md). Older logs and dated reports describe their own snapshots; the commands above describe the current implementation.
+
+### Local notes
+
+`local-notes/` is not published with the repo (it's in `.gitignore`); it stays on each contributor's machine as internal process notes:
+
+| File | Content |
+| --- | --- |
+| `DEVLOG.md` | Chronological dev log: what code changed, what commands ran, what broke. |
+| `MERGE.md` | Provenance notes from multi-branch merges: what's original vs. ported, and where the merge changed behavior. |
+| `DIRECTION.md` | Product-direction and design-rationale discussion, not an API reference. |
+| `DESIGN.md` | Draft front-end visual spec: color and spacing tokens. |
+| `TEACHER_FEEDBACK_IMPLEMENTATION.md` | Item-by-item tracking of instructor feedback: whether it's addressed, which code handles it, and how strong the evidence is. |
+
+These are a trace of the writing process, not something needed to run or understand the code. For reviewing the actual implementation, use the published docs (table above) and the source.
 
 ## 9. Scope and troubleshooting
 

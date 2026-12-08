@@ -1,5 +1,11 @@
 # 自动化测试与验收说明
 
+## English Summary
+
+This document describes the automated test suite and acceptance procedure for AgentPay Lab, the MSBD5017 course project in which AI agents make controlled, budgeted, signed micropayments for paid API calls. It explains how to run the tests (`npm test`, `npm run test:log`) and states the boundary of the offline suite: it uses fixed data and test doubles, so it never contacts a real facilitator, Base Sepolia, a live LLM, or moves test USDC; genuine network verification is run separately through the `live:*` scripts and cited from `reports/live-*.json`. The local run of 2026-12-04 passes 152/152 tests, including the newly added layering of signed delegation, cross-task shared budgets, parent revocation of in-flight payments, restart, HTTP import, and independent receipt interoperability, while the original 99-test breakdown by file and coverage area is retained in the sections below. A table then maps the key invariants — no duplicate settlement for one logical request, budgets that hold under concurrency, `unknown` never treated as unpaid, recovery that reuses the original authorization, and chain evidence that must uniquely match chain, token, payer, payTo, amount and Transfer — to the tests that enforce them. Finally, the document separates three evidence levels (automated tests, simulated experiments, and live testnet runs) that must not be conflated, records the current live acceptance status, and lists the maintenance rules that require this file and the README to be updated alongside any change in test counts, payment semantics, workloads, or evidence level.
+
+---
+
 2026-12-04 本地版本通过 **152/152 项自动化测试**。本次新增分层签名委托、跨任务共享预算、父级撤销在途付款、重启、HTTP 导入与独立回执互操作测试。原版 99 项分组保留在下文。当前原始日志位于父目录final-presentation/feedback-acceptance-2026-12-04/tests.log。
 
 可执行 npm run feedback:check 生成本轮模拟验收。历史真链报告按原提交与验收时间引用。当前界面已通过语法及 HTTP 数据检查，实际浏览器视觉验收待完成。
@@ -62,7 +68,7 @@ npm run test:log
 - 五类故障首轮：实际确认 3 笔、0.003；撤销场景通过；超时和并发各恢复一笔延迟结算；其余九个授权仍 fail-closed。
 - 24 根小时线：尚未执行真实链验收。
 
-原始证据和限制见 [reports/README.md](reports/README.md)；老师反馈对应关系见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)。
+原始证据和限制见 [reports/README.md](reports/README.md)；老师反馈对应关系见本地笔记 `local-notes/TEACHER_FEEDBACK_IMPLEMENTATION.md`（未随仓库发布）。
 
 ## 6. 测试维护规则
 

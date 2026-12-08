@@ -1,5 +1,11 @@
 # JSON 文件中文说明与例外
 
+## English Summary
+
+This document specifies how JSON artifacts in the AgentPay Lab repository carry human-readable metadata: every JSON file intended for reading, reports, examples, or exports places a `_中文说明` field first in the object, because JSON has no native comment syntax and true `//` or `/* */` comments are invalid. The field is purely descriptive reading metadata and is excluded from experiment computation and from the EIP-712 signed payload. It then lists the exceptions where the field must not be inserted: npm-generated `package-lock.json` files, the design tool's fixed-schema `.impeccable/design.json`, and the immutable archived Binance raw response whose original SHA-256 is used for provenance verification. `package.json` does carry the field, which npm ignores, and CSV files similarly omit comment rows so Excel and statistical scripts can read them directly.
+
+---
+
 项目中面向阅读、实验报告、示例和导出的 JSON，统一把 `_中文说明` 放在对象的第一个字段。JSON 标准不支持 `//` 或 `/* */` 注释，因此不能使用真正的注释语法；`_中文说明` 是阅读元数据，不参与实验计算或 EIP-712 签名正文。
 
 以下文件不能直接插入说明字段：

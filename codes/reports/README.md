@@ -1,5 +1,11 @@
 # 实验报告与证据目录（reports）
 
+## English Summary
+
+This directory is the evidence index for the AgentPay Lab course project, holding simulated benchmark runs alongside real on-chain acceptance records, transfer scans and test logs. The benchmark artifacts cover two workloads — a 3-asset payload and a 24-hour-line BTCUSDT snapshot — each run across 6 scenarios and 3 strategies, with repeated runs (5 repetitions at `faultRate=0.5`, `seed=7`) provided where statistical conclusions are needed. The live records document real Base Sepolia payments of 0.001 test USDC per task: a pre-mandate planner run, a pre-mandate `qwen-plus` model run, a post-mandate normal-path acceptance of 3 payments with 3/3 RPC verification, and a five-fault round whose first-round raw observations are kept separate from the later nonce reconciliation and authorization recovery. The index also notes which records do not yet exist — notably the 24-hour-line live acceptance and a final report in which all five fault classes pass. Before relying on any figure, confirm its source and how it was produced; benchmark entries are simulated rather than on-chain statistics, and the `transfer-scan.json` result is bounded to an explicit block window. Because the evidence currently retains public testnet addresses and transaction hashes (no real funds), run `npm run sanitize` to replace them with placeholders before pushing to a public repository.
+
+---
+
 本目录同时保存模拟实验、真实链上验收、扫描结果和测试日志。引用数字前先确认来源和运行方式。
 
 **中文阅读提示**：JSON 标准不支持 `//` 或 `/* */` 注释，因此本目录的 JSON 证据把中文说明放在第一个 `_中文说明` 字段；该字段只是阅读元数据，不参与实验计算。英文 Markdown 归档使用文件开头的 HTML 注释。CSV 为保持标准表格兼容性不插入注释行，其中文口径以本索引为准。
@@ -46,4 +52,4 @@
 - `merged-live-*` 是**真实链上**记录；当前保留公开测试网地址和交易哈希（无真实资金），推送公开仓库前运行 `npm run sanitize`。它们早于 EIP-712 mandate，不能证明签名 mandate 已在真链路径验收。
 - `live-acceptance-faults.json` 是首轮结束时的原始观察，不能用后续链上事实覆盖；后续事实单独保存在 `live-acceptance-faults-reconciliation.json`。
 - `transfer-scan.json` 只覆盖显式区块窗口；不要把它当作“没有其他付款”的证明。
-- 代码改动与命令记录见上级目录的 [DEVLOG.md](../DEVLOG.md)。
+- 代码改动与命令记录见本地笔记 `../local-notes/DEVLOG.md`（未随仓库发布）。

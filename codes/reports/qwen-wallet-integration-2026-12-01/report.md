@@ -2,6 +2,14 @@
 
 日期：2026-12-01（香港时间）。基于 GitHub main `6f2196e` 的本地开发版，未推送。
 
+## English Summary
+
+This report documents acceptance testing of a live Qwen model (`qwen-plus` via the real DashScope API) driving the AgentPay Lab payment flow end to end: wallet lookup, budget check, invoice creation, x402 payment, RPC verification, and merchant receipt lookup. One real payment of 0.001 test USDC was settled on Base Sepolia, with the merchant invoice marked `paid`, the payment marked `settled`, `deliveryConfirmed=true`, and an independent on-chain check returning `verified=true`. Balances moved as expected on both sides, the session reserve returned to zero, and all 145 automated tests passed. The report also records a bug found during acceptance—a legacy natural-language rule incorrectly treated a conditional payment instruction as unauthorized—which was fixed and re-run successfully against the same session and invoice, with regression coverage added. It states the scope limits explicitly: the delivered content is a local test invoice receipt rather than an external good or live market data, and ordinary USDC transfers were not verified on-chain because the paying wallet had no test ETH. The document matters to this repo because it is the evidence record behind the real-payment claim, and it is careful to separate genuine on-chain verification from simulated experiments and to avoid presenting token usage as actual spend.
+
+---
+
+
+
 ## 结果
 
 真实 Qwen 已通过工具执行：查询钱包 → 查询预算 → 创建账单 → x402 支付 → RPC 核验 → 查询商户收款记录。使用 Base Sepolia 测试 USDC，实际完成一笔 **0.001 USDC** 付款。

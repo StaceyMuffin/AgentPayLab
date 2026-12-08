@@ -1,5 +1,12 @@
 # 请求、支付与任务状态机
 
+## English Summary
+
+This document specifies the state machines that govern task execution, logical payment requests, payment authorizations, and mandate revocation in AgentPay Lab, and it maps every state name to the corresponding implementation in `server/engine.js`, `server/adapters.js`, and `server/live-merchant.js`. A task moves from `queued` through `running` to a terminal outcome of `completed`, `partial`, `failed`, or `revoked`, with an `interrupted` state that exists solely so a restarted process can resume work. A logical request is admitted only when budget, spending caps, and the mandate all pass; it then signs and submits an x402 authorization, and it is explicitly distinguished from `unknown`, an uncertain state that is not a failure because payment may already have settled while the receipt or data never reached the buyer. The rules are conservative throughout: an `unknown` request retains its budget reservation and must never be re-signed, re-admitted, or assigned a new payment ID, and `recoverTask` only works on existing `unknown` requests by reusing the original authorization, admission record, and reservation, remaining `unknown` if recovery fails. Authorization records are persisted before transmission, and the merchant rejects replays by matching the payment ID together with a full payload fingerprint, so a retry of the same authorization returns the original result rather than settling twice. Revocation stops new requests from being admitted but does not claw back USDC already transferred, and settled payments that complete after revocation are reported separately as `lateSettlements`. Budget is reserved atomically via SQLite `BEGIN IMMEDIATE` before admission, `merchant_payments` and `client_receipts` are treated as distinct facts, and reconciliation of `unknown` requests or merchant `pending` rows only fills in on-chain authorization state, failing closed when payer or nonce is unavailable.
+
+---
+
+
 本文件对应老师反馈中的「请求与支付状态图」。状态名与代码一致：`server/engine.js`、`server/adapters.js`、`server/live-merchant.js`。
 
 ## 1. 任务（Task）

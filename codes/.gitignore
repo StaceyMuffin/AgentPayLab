@@ -12,3 +12,6 @@ coverage/
 
 # keep the test log as evidence
 !reports/test.log
+
+# Local-only process notes; not part of the published deliverable.
+local-notes/

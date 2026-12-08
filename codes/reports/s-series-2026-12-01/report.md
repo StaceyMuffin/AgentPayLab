@@ -2,6 +2,12 @@
 
 2026 年 12 月 1 日，香港时间。代码版本为 GitHub `main` 提交 `6f2196e`。
 
+## English Summary
+
+This report compares three payment strategies for AgentPay Lab—per-call payment, request-level idempotency only, and a full controller that adds atomic budget reservation, cumulative budget enforcement, and admission checks after revocation—across ten deterministic local simulation scenarios executed once each, for thirty recorded tasks in total. All strategies share the same quotes, synthetic BTC/ETH/SOL snapshots, unit price of 0.001 USDC per record, and fault plans, so differences in the results isolate the effect of each control layer. Under per-call payment, duplicate settlement reached seven payments and 0.007 USDC; request-level idempotency eliminated duplicates but still overspent in the concurrent-budget scenario and admitted two new requests after revocation. The full controller recorded no duplicate payments, no overspend, and no post-revocation admissions, at the cost of delivering three fewer items because budget and revocation checks blocked those requests. Scenarios S8 and S9 show that payment settlement and data confirmation are independent outcomes: payments are still recorded faithfully while incomplete data or invalid merchant receipts raise delivery disputes. The document closes with a consolidated metrics table, notes on the scope of these results, and links to the raw JSON evidence and per-task metrics CSV, and it states how the runs can be reproduced through the local comparison API. The material is intended for readers of the AgentPay Lab repository who need the measured evidence behind the budgeted, signed micropayment design rather than a description of it.
+
+---
+
 ## 摘要
 
 本实验对比逐次付款、仅请求幂等和完整控制器在 10 个本地模拟场景中的表现。每个场景采用相同的报价、数据和故障计划，三种策略各执行一次，共记录 30 个任务。逐次付款组累计重复付款 7 笔，多付 0.007 USDC。加入请求幂等后，重复付款降为 0 笔，但在并发预算场景中仍超支 0.001 USDC，在途撤销后仍有 2 个新请求获准。完整控制器在本批实验中重复付款和超支均为 0，撤销后新准入为 0。不完整数据与无效收据均触发交付争议，付款仍如实记账。

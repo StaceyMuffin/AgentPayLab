@@ -1,5 +1,11 @@
 # EIP-712 Agent 支付授权
 
+## English Summary
+
+This document specifies `AgentMandate`, an EIP-712 structured-data authorization layer built on top of x402 for the AgentPay Lab project. While x402 handles the quoting, authorization, and settlement of a single paid HTTP request, it does not express which user permits which agent to spend how much, on what resources, or under what constraints; `AgentMandate` closes that gap by requiring the user to offline-sign a structured payload naming the principal, the authorized agent, the allowed resources (by hash), the payment recipient, network and asset, and spending limits (per-call, per-task, and daily caps), plus a validity window, nonce, and revocation epoch. A local controller validates this signed mandate — checking existence, expiry, revocation status, epoch, and resource/amount scope — before admitting any agent request into budget reservation and x402 payment; the mandate signature itself never moves funds, since actual on-chain transfers are separately authorized via EIP-3009 by a dedicated payer wallet. The document also covers the CLI tooling for offline signing, import, and signed revocation, the public API for registering and reading mandates, the test coverage validating these flows, and explicitly lists unimplemented capabilities (e.g., wallet-based interactive signing, on-chain mandate registries, multi-device revocation sharing). A later addition (v2, 2026-12-04) extends the scheme with hierarchical/delegated mandates, letting a parent mandate allocate bounded sub-budgets to delegate principals while enforcing chain-wide validity, revocation, and cumulative spending checks.
+
+---
+
 ## 1. 解决的问题
 
 x402 负责一次 HTTP 付费请求的报价、支付授权和结算，但不会替项目定义“哪个用户允许哪个 Agent 在什么范围内花多少钱”。本项目在 x402 外增加 `AgentMandate`：用户离线签署一份 EIP-712 结构化授权，控制器验证后才允许 Agent 的数据请求进入预算预留与 x402 支付。

@@ -1,5 +1,11 @@
 # 数据来源与可复现性
 
+## English Summary
+
+This document is the single source of truth for the market data used under `codes/`, and it should be consulted before citing any price, analysis result, or experimental number so that the reader knows which dataset is in play. It defines two datasets: a hard-coded three-asset mock snapshot (BTC, ETH, SOL) served from `server/data.js` purely to exercise the paid-data task flow, and a frozen 168-bar Binance BTCUSDT 1h historical snapshot of which the last 24 bars (hour 144–167) are used as the default payload at 0.01 USDC per bar. It records the snapshot identifiers, time windows, raw and normalized SHA-256 hashes, and fixture file locations, then explains how the runtime loads data (`server/fixture.js`, `DATA_MODE=synthetic`, the local x402 merchant and the Qwen agent all returning the same fixed data) and the fact that no live market API is ever called. A validation section gives the exact commands to recompute the hashes and run the tests, and the closing sections explain why the data is deliberately fixed (so the three-arm comparison differs by budget, idempotency and revocation logic rather than by price movement) and draw the line between "realistic" and "real-time". It matters to anyone reproducing or interpreting this repo's results because it defines the provenance, integrity, and limits of every number the AgentPay Lab experiment reports.
+
+---
+
 本文件是 `codes/` 市场数据的唯一来源说明。引用价格、分析结果或实验数字前，先确认对应的是哪套数据。
 
 ## 一、两套数据
@@ -106,4 +112,4 @@ npm test
 
 3 资产 mock 的价值是便宜、快速、完全可控；24 根小时线的价值是真实历史来源和更接近实际的调用结构。两者都不提供「实时真实感」。如果以后需要实时行情，正确做法是在任务开始时抓一份快照并让三臂共用，或者明确接入实时数据源；当前实现没有这样做。
 
-相关记录：[DEVLOG.md](DEVLOG.md)、[reports/README.md](reports/README.md)。
+相关记录：本地笔记 `local-notes/DEVLOG.md`（未随仓库发布）、[reports/README.md](reports/README.md)。

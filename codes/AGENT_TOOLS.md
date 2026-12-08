@@ -1,5 +1,11 @@
 # Qwen Agent 与测试钱包
 
+## English Summary
+
+This document describes how the Qwen agent integration and its test wallets work in AgentPay Lab, covering the runtime entry points (the agent, workspace, compare, and connections views), the Node.js version requirement, and the local-only ports used by the app and merchant. It lists every tool the model can call, marking which ones can spend test USDC — notably `pay_invoice` (HTTP 402 quote, atomic reservation, EIP-3009 signature, facilitator settlement) and `transfer_usdc` — and explains that tools requiring signatures or private keys are executed by a local executor after parameter validation, never by the model itself. It documents the per-session default budget of 0.1 test USDC, which only the user can raise through the UI or local API, and distinguishes ordinary ERC-20 transfers from the x402 path. It then sets out the reliability and audit boundaries: one payment per invoice, persisted message-request deduplication, separate handling of failures versus unknown outcomes, the distinction between `settled`, `verified`, and `deliveryConfirmed`, evidence-bound offer-receipt and delivery signatures, and a read-only reconciliation job that releases reservations only when expiry and final confirmation prove non-use. It closes with the automated test coverage, the acceptance record under `reports/qwen-wallet-integration-2026-12-01/`, the `npm run agent:check` verification flow (which calls the real model and only pays when `-- --pay` is passed), and the rule that secrets stay in a `0600` `.env` and that `data/` must never be uploaded.
+
+---
+
 此版本基于 GitHub `main` 的 `6f2196ec69a9a5d7e0cbcba7295e0143272871a4` 开发。旧版项目已有的百炼配置和测试钱包已复用到当前项目的本机 `.env`，没有导入旧版数据库。开发改动和验收资料目前保存在本地。
 
 ## 启动与入口

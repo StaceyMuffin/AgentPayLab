@@ -1,6 +1,13 @@
 # 项目内容与实现清单
 
-本文档回答三个问题：项目目录里有什么、每部分负责什么、当前实际实现到什么程度。运行命令见 [README.md](README.md)，测试矩阵见 [TESTING.md](TESTING.md)，老师反馈落实情况见 [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md)。
+## English Summary
+
+This document inventories the AgentPay Lab codebase: what each directory and module contains, what each component is responsible for, and how far each feature is actually implemented. It is written for readers of the MSBD5017 course project, a local single-machine prototype that studies how an AI agent pays for per-call data APIs while respecting task budgets, idempotency, revocation, failure recovery and audit requirements. The sections move from the project's scope, through a feature-by-feature status table that records the current evidence or boundary for each item, to the responsibilities of the server, frontend, command scripts, data fixtures, test artefacts and documentation, and close with the work that is not yet finished and therefore must not be claimed in advance. Throughout, the inventory separates what automated tests and local simulation have demonstrated from what has been validated on the Base Sepolia testnet, and it states plainly that the project is not a production wallet, exchange, swap system or live market-data product.
+
+---
+
+
+本文档回答三个问题：项目目录里有什么、每部分负责什么、当前实际实现到什么程度。运行命令见 [README.md](README.md)，测试矩阵见 [TESTING.md](TESTING.md)，老师反馈落实情况见本地笔记 `local-notes/TEACHER_FEEDBACK_IMPLEMENTATION.md`（未随仓库发布，内容摘要见 [README.md](README.md#本地笔记)）。
 
 ## 1. 当前项目定位
 
@@ -62,7 +69,7 @@ AgentPay Lab 是一个本地单机课程实验原型，用于研究 AI Agent 购
 | `public/styles.css` | 响应式布局、颜色、组件状态和移动端样式 |
 | `public/favicon.svg` | AgentPay Lab 图标 |
 
-设计规范在 [DESIGN.md](DESIGN.md)、[DIRECTION.md](DIRECTION.md) 和 `.impeccable/design.json`；`.impeccable/review/*.jpg` 是桌面、对照和移动端视觉验收截图。
+设计规范在本地笔记 `local-notes/DESIGN.md`、`local-notes/DIRECTION.md`（未随仓库发布，摘要见 [README.md](README.md#本地笔记)）。
 
 ### 3.3 命令脚本
 
@@ -118,10 +125,10 @@ SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 
 | [STATE.md](STATE.md) | 任务、请求、支付授权和撤销状态机 |
 | [MANDATE.md](MANDATE.md) | EIP-712 授权与撤销的结构、流程和边界 |
 | [DATA.md](DATA.md) | 数据来源、时间窗、哈希与可复现性 |
-| [MERGE.md](MERGE.md) | 合并来源、自研/移植边界和口径变化 |
-| [DEVLOG.md](DEVLOG.md) | 按时间记录代码、实验和文档变化 |
+| `local-notes/MERGE.md`（本地笔记，未随仓库发布） | 合并来源、自研/移植边界和口径变化 |
+| `local-notes/DEVLOG.md`（本地笔记，未随仓库发布） | 按时间记录代码、实验和文档变化 |
 | [JSON_METADATA.md](JSON_METADATA.md) | JSON 中文首字段规则与不可修改例外 |
-| [TEACHER_FEEDBACK_IMPLEMENTATION.md](TEACHER_FEEDBACK_IMPLEMENTATION.md) | 老师反馈逐项是否实现、代码位置和证据等级 |
+| `local-notes/TEACHER_FEEDBACK_IMPLEMENTATION.md`（本地笔记，未随仓库发布） | 老师反馈逐项是否实现、代码位置和证据等级 |
 | [../Interim_Presentation_Report_CN.md](../Interim_Presentation_Report_CN.md) | 中文中期报告、实验结果和真链附录 |
 
 ## 4. 当前未完成或不可提前宣称
@@ -134,4 +141,4 @@ SQLite 和 `.env` 是本机运行状态，不是应公开的课程材料。JSON 
 - 商户是项目自建测试服务；真实链证据不等于第三方付费 API 验收。
 - 当前 5 次重复实验样例不足以支撑强统计结论。
 
-以上边界的权威状态以 [老师反馈落实清单](TEACHER_FEEDBACK_IMPLEMENTATION.md) 的“尚未完成”部分为准。
+以上边界的权威状态以老师反馈落实清单（本地笔记 `local-notes/TEACHER_FEEDBACK_IMPLEMENTATION.md`，未随仓库发布）的”尚未完成”部分为准。
